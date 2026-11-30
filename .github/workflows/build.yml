@@ -83,7 +83,6 @@ jobs:
               android:height="108dp"
               android:viewportWidth="108"
               android:viewportHeight="108">
-              <!-- Box / Stack emblem for Stocker -->
               <path
                   android:fillColor="#FFFFFF"
                   android:pathData="M54,24 L82,39 L54,54 L26,39 Z" />
@@ -93,7 +92,6 @@ jobs:
               <path
                   android:fillColor="#90CAF9"
                   android:pathData="M82,43 L54,58 L54,84 L82,69 Z" />
-              <!-- Accent check/badge line -->
               <path
                   android:fillColor="#FFEB3B"
                   android:pathData="M46,39 L52,45 L63,34 L66,37 L52,51 L43,42 Z" />
@@ -255,7 +253,7 @@ jobs:
           }
           EOF
 
-      - name: Step 2 - Write initial auth, dashboard & info classes
+      - name: Step 2 - Write Stage 2 Data Models & Offline Balance Engine
         run: |
           mkdir -p app/src/main/java/com/mastiwul/stocker/auth
           mkdir -p app/src/main/java/com/mastiwul/stocker/about
@@ -263,6 +261,447 @@ jobs:
           mkdir -p app/src/main/java/com/mastiwul/stocker/data
           mkdir -p app/src/main/java/com/mastiwul/stocker/ui
 
+          cat << 'EOF' > app/src/main/java/com/mastiwul/stocker/model/StockerModels.kt
+          package com.mastiwul.stocker.model
+
+          enum class PartyType {
+              SALES,
+              NON_SALES
+          }
+
+          data class StockItem(
+              val id: String,
+              val code: String,
+              val name: String,
+              val baseUnit: String = "pcs",
+              val packUnit: String = "lusin",
+              val unitsPerPack: Int = 12,
+              val defaultPrice: Long = 0L,
+              val minStockAlert: Int = 10
+          )
+
+          data class PartyAccount(
+              val id: String,
+              val name: String,
+              val type: PartyType = PartyType.SALES,
+              val phone: String = "",
+              val note: String = ""
+          )
+
+          data class StockInEntry(
+              val id: String,
+              val date: String,
+              val itemId: String,
+              val qtyBase: Int,
+              val note: String = ""
+          )
+
+          data class PickupEntry(
+              val id: String,
+              val date: String,
+              val partyId: String,
+              val itemId: String,
+              val qtyPack: Int,
+              val qtyBase: Int,
+              val unitPrice: Long,
+              val totalBill: Long,
+              val note: String = ""
+          )
+
+          data class DepositEntry(
+              val id: String,
+              val date: String,
+              val partyId: String,
+              val itemId: String = "",
+              val amount: Long,
+              val equivalentBaseUnits: Double = 0.0,
+              val note: String = ""
+          )
+
+          data class ReturnEntry(
+              val id: String,
+              val date: String,
+              val partyId: String,
+              val itemId: String,
+              val qtyBase: Int,
+              val unitPrice: Long,
+              val totalDeduction: Long,
+              val note: String = ""
+          )
+
+          data class ItemBalanceSummary(
+              val item: StockItem,
+              val totalStockIn: Int,
+              val totalPickedUp: Int,
+              val totalReturned: Int,
+              val warehouseStock: Int,
+              val warehouseValue: Long,
+              val distributedStock: Int
+          )
+
+          data class PartyBalanceSummary(
+              val party: PartyAccount,
+              val totalPickedUnits: Int,
+              val totalDepositedUnits: Double,
+              val totalReturnedUnits: Int,
+              val remainingUnitsHeld: Double,
+              val grossBill: Long,
+              val returnDeduction: Long,
+              val netBill: Long,
+              val totalDeposit: Long,
+              val remainingDebt: Long,
+              val statusLabel: String
+          )
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/mastiwul/stocker/data/StockerRepository.kt
+          package com.mastiwul.stocker.data
+
+          import android.content.Context
+          import com.mastiwul.stocker.model.DepositEntry
+          import com.mastiwul.stocker.model.ItemBalanceSummary
+          import com.mastiwul.stocker.model.PartyAccount
+          import com.mastiwul.stocker.model.PartyBalanceSummary
+          import com.mastiwul.stocker.model.PartyType
+          import com.mastiwul.stocker.model.PickupEntry
+          import com.mastiwul.stocker.model.ReturnEntry
+          import com.mastiwul.stocker.model.StockInEntry
+          import com.mastiwul.stocker.model.StockItem
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.File
+          import java.util.UUID
+
+          class StockerRepository(private val context: Context) {
+
+              private val dbFile = File(context.filesDir, "stocker_db_v1.json")
+              private val authPrefs = context.getSharedPreferences("stocker_auth", Context.MODE_PRIVATE)
+
+              val items = mutableListOf<StockItem>()
+              val parties = mutableListOf<PartyAccount>()
+              val stockIns = mutableListOf<StockInEntry>()
+              val pickups = mutableListOf<PickupEntry>()
+              val deposits = mutableListOf<DepositEntry>()
+              val returns = mutableListOf<ReturnEntry>()
+
+              init {
+                  load()
+              }
+
+              fun getAdminPin(): String = authPrefs.getString("admin_pin", "1234") ?: "1234"
+
+              fun setAdminPin(newPin: String) {
+                  authPrefs.edit().putString("admin_pin", newPin.trim()).apply()
+              }
+
+              fun newId(prefix: String): String = "${prefix}_${UUID.randomUUID().toString().take(8)}"
+
+              fun load() {
+                  items.clear()
+                  parties.clear()
+                  stockIns.clear()
+                  pickups.clear()
+                  deposits.clear()
+                  returns.clear()
+
+                  if (!dbFile.exists() || dbFile.length() == 0L) {
+                      seedDefaultTemplateIfEmpty()
+                      save()
+                      return
+                  }
+
+                  try {
+                      val root = JSONObject(dbFile.readText())
+
+                      val itemArr = root.optJSONArray("items") ?: JSONArray()
+                      for (i in 0 until itemArr.length()) {
+                          val o = itemArr.getJSONObject(i)
+                          items.add(
+                              StockItem(
+                                  id = o.getString("id"),
+                                  code = o.optString("code", ""),
+                                  name = o.getString("name"),
+                                  baseUnit = o.optString("baseUnit", "pcs"),
+                                  packUnit = o.optString("packUnit", "lusin"),
+                                  unitsPerPack = o.optInt("unitsPerPack", 1).coerceAtLeast(1),
+                                  defaultPrice = o.optLong("defaultPrice", 0L),
+                                  minStockAlert = o.optInt("minStockAlert", 10)
+                              )
+                          )
+                      }
+
+                      val partyArr = root.optJSONArray("parties") ?: JSONArray()
+                      for (i in 0 until partyArr.length()) {
+                          val o = partyArr.getJSONObject(i)
+                          val typeStr = o.optString("type", PartyType.SALES.name)
+                          parties.add(
+                              PartyAccount(
+                                  id = o.getString("id"),
+                                  name = o.getString("name"),
+                                  type = runCatching { PartyType.valueOf(typeStr) }.getOrDefault(PartyType.SALES),
+                                  phone = o.optString("phone", ""),
+                                  note = o.optString("note", "")
+                              )
+                          )
+                      }
+
+                      val inArr = root.optJSONArray("stockIns") ?: JSONArray()
+                      for (i in 0 until inArr.length()) {
+                          val o = inArr.getJSONObject(i)
+                          stockIns.add(
+                              StockInEntry(
+                                  id = o.getString("id"),
+                                  date = o.getString("date"),
+                                  itemId = o.getString("itemId"),
+                                  qtyBase = o.getInt("qtyBase"),
+                                  note = o.optString("note", "")
+                              )
+                          )
+                      }
+
+                      val pickArr = root.optJSONArray("pickups") ?: JSONArray()
+                      for (i in 0 until pickArr.length()) {
+                          val o = pickArr.getJSONObject(i)
+                          pickups.add(
+                              PickupEntry(
+                                  id = o.getString("id"),
+                                  date = o.getString("date"),
+                                  partyId = o.getString("partyId"),
+                                  itemId = o.getString("itemId"),
+                                  qtyPack = o.optInt("qtyPack", 0),
+                                  qtyBase = o.getInt("qtyBase"),
+                                  unitPrice = o.getLong("unitPrice"),
+                                  totalBill = o.getLong("totalBill"),
+                                  note = o.optString("note", "")
+                              )
+                          )
+                      }
+
+                      val depArr = root.optJSONArray("deposits") ?: JSONArray()
+                      for (i in 0 until depArr.length()) {
+                          val o = depArr.getJSONObject(i)
+                          deposits.add(
+                              DepositEntry(
+                                  id = o.getString("id"),
+                                  date = o.getString("date"),
+                                  partyId = o.getString("partyId"),
+                                  itemId = o.optString("itemId", ""),
+                                  amount = o.getLong("amount"),
+                                  equivalentBaseUnits = o.optDouble("equivalentBaseUnits", 0.0),
+                                  note = o.optString("note", "")
+                              )
+                          )
+                      }
+
+                      val retArr = root.optJSONArray("returns") ?: JSONArray()
+                      for (i in 0 until retArr.length()) {
+                          val o = retArr.getJSONObject(i)
+                          returns.add(
+                              ReturnEntry(
+                                  id = o.getString("id"),
+                                  date = o.getString("date"),
+                                  partyId = o.getString("partyId"),
+                                  itemId = o.getString("itemId"),
+                                  qtyBase = o.getInt("qtyBase"),
+                                  unitPrice = o.getLong("unitPrice"),
+                                  totalDeduction = o.getLong("totalDeduction"),
+                                  note = o.optString("note", "")
+                              )
+                          )
+                      }
+                  } catch (_: Exception) {
+                  }
+              }
+
+              fun save() {
+                  val root = JSONObject()
+
+                  val itemArr = JSONArray()
+                  for (it in items) {
+                      itemArr.put(
+                          JSONObject().apply {
+                              put("id", it.id)
+                              put("code", it.code)
+                              put("name", it.name)
+                              put("baseUnit", it.baseUnit)
+                              put("packUnit", it.packUnit)
+                              put("unitsPerPack", it.unitsPerPack)
+                              put("defaultPrice", it.defaultPrice)
+                              put("minStockAlert", it.minStockAlert)
+                          }
+                      )
+                  }
+                  root.put("items", itemArr)
+
+                  val partyArr = JSONArray()
+                  for (p in parties) {
+                      partyArr.put(
+                          JSONObject().apply {
+                              put("id", p.id)
+                              put("name", p.name)
+                              put("type", p.type.name)
+                              put("phone", p.phone)
+                              put("note", p.note)
+                          }
+                      )
+                  }
+                  root.put("parties", partyArr)
+
+                  val inArr = JSONArray()
+                  for (s in stockIns) {
+                      inArr.put(
+                          JSONObject().apply {
+                              put("id", s.id)
+                              put("date", s.date)
+                              put("itemId", s.itemId)
+                              put("qtyBase", s.qtyBase)
+                              put("note", s.note)
+                          }
+                      )
+                  }
+                  root.put("stockIns", inArr)
+
+                  val pickArr = JSONArray()
+                  for (pk in pickups) {
+                      pickArr.put(
+                          JSONObject().apply {
+                              put("id", pk.id)
+                              put("date", pk.date)
+                              put("partyId", pk.partyId)
+                              put("itemId", pk.itemId)
+                              put("qtyPack", pk.qtyPack)
+                              put("qtyBase", pk.qtyBase)
+                              put("unitPrice", pk.unitPrice)
+                              put("totalBill", pk.totalBill)
+                              put("note", pk.note)
+                          }
+                      )
+                  }
+                  root.put("pickups", pickArr)
+
+                  val depArr = JSONArray()
+                  for (dp in deposits) {
+                      depArr.put(
+                          JSONObject().apply {
+                              put("id", dp.id)
+                              put("date", dp.date)
+                              put("partyId", dp.partyId)
+                              put("itemId", dp.itemId)
+                              put("amount", dp.amount)
+                              put("equivalentBaseUnits", dp.equivalentBaseUnits)
+                              put("note", dp.note)
+                          }
+                      )
+                  }
+                  root.put("deposits", depArr)
+
+                  val retArr = JSONArray()
+                  for (rt in returns) {
+                      retArr.put(
+                          JSONObject().apply {
+                              put("id", rt.id)
+                              put("date", rt.date)
+                              put("partyId", rt.partyId)
+                              put("itemId", rt.itemId)
+                              put("qtyBase", rt.qtyBase)
+                              put("unitPrice", rt.unitPrice)
+                              put("totalDeduction", rt.totalDeduction)
+                              put("note", rt.note)
+                          }
+                      )
+                  }
+                  root.put("returns", retArr)
+
+                  dbFile.writeText(root.toString())
+              }
+
+              private fun seedDefaultTemplateIfEmpty() {
+                  items.add(
+                      StockItem(
+                          id = "ITEM_DEFAULT",
+                          code = "BRG-01",
+                          name = "Barang Umum (Contoh)",
+                          baseUnit = "pcs",
+                          packUnit = "lusin",
+                          unitsPerPack = 12,
+                          defaultPrice = 17000L,
+                          minStockAlert = 24
+                      )
+                  )
+                  parties.add(
+                      PartyAccount(
+                          id = "PARTY_UMUM",
+                          name = "Pelanggan / Toko Umum",
+                          type = PartyType.NON_SALES,
+                          note = "Pengambil non-sales"
+                      )
+                  )
+              }
+
+              fun computeItemBalances(): List<ItemBalanceSummary> {
+                  return items.map { item ->
+                      val totalIn = stockIns.filter { it.itemId == item.id }.sumOf { it.qtyBase }
+                      val totalPick = pickups.filter { it.itemId == item.id }.sumOf { it.qtyBase }
+                      val totalRet = returns.filter { it.itemId == item.id }.sumOf { it.qtyBase }
+                      val gudang = totalIn - totalPick + totalRet
+                      val nilai = gudang * item.defaultPrice
+                      val diLuar = (totalPick - totalRet).coerceAtLeast(0)
+
+                      ItemBalanceSummary(
+                          item = item,
+                          totalStockIn = totalIn,
+                          totalPickedUp = totalPick,
+                          totalReturned = totalRet,
+                          warehouseStock = gudang,
+                          warehouseValue = nilai,
+                          distributedStock = diLuar
+                      )
+                  }
+              }
+
+              fun computePartyBalances(): List<PartyBalanceSummary> {
+                  return parties.map { party ->
+                      val myPickups = pickups.filter { it.partyId == party.id }
+                      val myDeposits = deposits.filter { it.partyId == party.id }
+                      val myReturns = returns.filter { it.partyId == party.id }
+
+                      val ambilUnits = myPickups.sumOf { it.qtyBase }
+                      val returUnits = myReturns.sumOf { it.qtyBase }
+                      val setorUnits = myDeposits.sumOf { it.equivalentBaseUnits }
+                      val sisaUnits = ambilUnits - setorUnits - returUnits
+
+                      val grossBill = myPickups.sumOf { it.totalBill }
+                      val returnDeduct = myReturns.sumOf { it.totalDeduction }
+                      val netBill = (grossBill - returnDeduct).coerceAtLeast(0L)
+                      val totalSetor = myDeposits.sumOf { it.amount }
+                      val piutang = netBill - totalSetor
+
+                      val status = when {
+                          ambilUnits == 0 && returUnits == 0 && totalSetor == 0L -> "-"
+                          piutang <= 0L -> "LUNAS"
+                          else -> "BELUM LUNAS"
+                      }
+
+                      PartyBalanceSummary(
+                          party = party,
+                          totalPickedUnits = ambilUnits,
+                          totalDepositedUnits = setorUnits,
+                          totalReturnedUnits = returUnits,
+                          remainingUnitsHeld = sisaUnits,
+                          grossBill = grossBill,
+                          returnDeduction = returnDeduct,
+                          netBill = netBill,
+                          totalDeposit = totalSetor,
+                          remainingDebt = piutang,
+                          statusLabel = status
+                      )
+                  }
+              }
+          }
+          EOF
+
+      - name: Step 3 - Write auth, dashboard & info classes
+        run: |
           cat << 'EOF' > app/src/main/res/layout/activity_pin_login.xml
           <?xml version="1.0" encoding="utf-8"?>
           <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -300,7 +739,7 @@ jobs:
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
                           android:layout_marginTop="4dp"
-                          android:text="Masukkan PIN lokal admin (default: 1234)"
+                          android:text="Masukkan PIN lokal admin"
                           android:textColor="#475569"
                           android:textSize="13sp" />
 
@@ -336,12 +775,12 @@ jobs:
           cat << 'EOF' > app/src/main/java/com/mastiwul/stocker/auth/PinLoginActivity.kt
           package com.mastiwul.stocker.auth
 
-          import android.content.Context
           import android.content.Intent
           import android.os.Bundle
           import android.widget.Toast
           import androidx.appcompat.app.AppCompatActivity
           import com.mastiwul.stocker.MainActivity
+          import com.mastiwul.stocker.data.StockerRepository
           import com.mastiwul.stocker.databinding.ActivityPinLoginBinding
 
           class PinLoginActivity : AppCompatActivity() {
@@ -353,8 +792,8 @@ jobs:
                   binding = ActivityPinLoginBinding.inflate(layoutInflater)
                   setContentView(binding.root)
 
-                  val prefs = getSharedPreferences("stocker_auth", Context.MODE_PRIVATE)
-                  val savedPin = prefs.getString("admin_pin", "1234") ?: "1234"
+                  val repo = StockerRepository(this)
+                  val savedPin = repo.getAdminPin()
                   binding.tvPinSubtitle.text = "Masukkan PIN lokal admin (default: $savedPin)"
 
                   binding.btnUnlock.setOnClickListener {
@@ -405,7 +844,7 @@ jobs:
                           android:id="@+id/tvHeaderStatus"
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
-                          android:text="Tahap 1 • Siap dikembangkan"
+                          android:text="Tahap 2 • Mesin Data &amp; Balance Aktif"
                           android:textColor="#BBDEFB"
                           android:textSize="11sp" />
                   </LinearLayout>
@@ -429,20 +868,21 @@ jobs:
                   android:padding="20dp">
 
                   <TextView
+                      android:id="@+id/tvStageStatus"
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
                       android:gravity="center"
-                      android:text="Kerangka Build Stocker Tahap 1 Berhasil"
+                      android:text="Tahap 2: Model Data &amp; Mesin Balance Siap"
                       android:textColor="#0F172A"
                       android:textSize="16sp"
                       android:textStyle="bold" />
 
                   <TextView
+                      android:id="@+id/tvStageDetail"
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
-                      android:layout_marginTop="6dp"
+                      android:layout_marginTop="8dp"
                       android:gravity="center"
-                      android:text="Selanjutnya kita tambahkan modul Barang &amp; Pihak, Stok Gudang, Pengambilan, Setoran, Retur, dan Rekap Balance satu per satu."
                       android:textColor="#475569"
                       android:textSize="13sp" />
               </LinearLayout>
@@ -456,18 +896,24 @@ jobs:
           import android.os.Bundle
           import androidx.appcompat.app.AppCompatActivity
           import com.mastiwul.stocker.about.AboutActivity
+          import com.mastiwul.stocker.data.StockerRepository
           import com.mastiwul.stocker.databinding.ActivityMainBinding
 
           class MainActivity : AppCompatActivity() {
 
               private lateinit var binding: ActivityMainBinding
+              private lateinit var repo: StockerRepository
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   binding = ActivityMainBinding.inflate(layoutInflater)
                   setContentView(binding.root)
 
+                  repo = StockerRepository(this)
                   binding.tvHeaderStatus.text = "v${BuildConfig.VERSION_NAME} • Offline Ready"
+                  binding.tvStageDetail.text =
+                      "Master barang aktif: ${repo.items.size} item • Pihak terdaftar: ${repo.parties.size} kontak.\nSiap lanjut ke Tahap 3 (Dashboard Otomax + Popup Aksi + Histori Bergaris)."
+
                   binding.btnInfo.setOnClickListener {
                       startActivity(Intent(this, AboutActivity::class.java))
                   }
@@ -567,15 +1013,14 @@ jobs:
                   binding.tvOwner.text = "Developer / Owner: MasTiwul"
                   binding.tvVersion.text = "Versi: ${BuildConfig.VERSION_NAME} (Build #${BuildConfig.VERSION_CODE})"
                   binding.tvChangelog.text = """
-                      • Tahap 1: Setup project Android Stocker & GitHub Actions build.yml
-                      • Icon vektor Stocker + Login PIN lokal admin (default: 1234)
-                      • Tema Material biru/bersih & halaman Info (Owner: MasTiwul)
+                      • Tahap 2: Model data fleksibel (barang apa saja, satuan & kelipatan bebas, pihak Sales & Non-Sales) + mesin hitung balance & retur otomatis memotong piutang
+                      • Tahap 1: Setup project Android Stocker, icon vektor, login PIN lokal admin & halaman Info (Owner: MasTiwul)
                   """.trimIndent()
               }
           }
           EOF
 
-      - name: Step 3 - Ensure gradlew wrapper & assemble debug APK
+      - name: Step 4 - Ensure gradlew wrapper & assemble debug APK
         run: |
           if [ ! -f ./gradlew ]; then
             gradle wrapper --gradle-version 8.7 --distribution-type bin
@@ -583,7 +1028,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleDebug --stacktrace
 
-      - name: Step 4 - Upload APK Artifact
+      - name: Step 5 - Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Stocker-v1.0.${{ github.run_number }}-APK
