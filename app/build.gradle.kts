@@ -16,6 +16,18 @@ android {
         versionName = "1.0.1 (local)"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val ks = file("stocker.keystore")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = "stocker123"
+                keyAlias = "stocker"
+                keyPassword = "stocker123"
+            }
+        }
+    }
+
     buildFeatures {
         viewBinding = true
         buildConfig = true
