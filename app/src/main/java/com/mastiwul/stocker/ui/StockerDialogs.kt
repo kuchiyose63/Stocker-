@@ -32,6 +32,7 @@ import com.mastiwul.stocker.model.PickupEntry
 import com.mastiwul.stocker.model.ReturnEntry
 import com.mastiwul.stocker.model.StockInEntry
 import com.mastiwul.stocker.model.StockItem
+import com.mastiwul.stocker.model.TransactionLedgerRow
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -45,6 +46,7 @@ class StockerDialogs(
     private val onExportExcelRequested: () -> Unit,
     private val onExportJsonRequested: () -> Unit,
     private val onImportFileRequested: () -> Unit,
+    private val onPrintReceiptRequested: (TransactionLedgerRow) -> Unit,
     private val onDataChanged: () -> Unit
 ) {
 
@@ -205,7 +207,7 @@ class StockerDialogs(
 
         if (neutralBtnText != null && onNeutralClick != null) {
             val btnNeutral = raisedButton(neutralBtnText, primary = false).apply {
-                setTextColor(Color.parseColor("#DC2626"))
+                setTextColor(Color.parseColor("#0D47A1"))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -381,7 +383,7 @@ class StockerDialogs(
 
         showOtomaxDialog(
             title = "Catat Pengambilan Barang",
-            bannerHint = "- Gunakan form ini untuk mencatat barang keluar ke reseller/pelanggan.\n- Stok pelanggan bertambah dan tagihan utang tercatat otomatis.",
+            bannerHint = "- Gunakan form ini untuk mencatat barang keluar ke reseller/pelanggan.\n- Setelah disimpan, struk pengambilan dapat langsung dicetak atau dikirim PDF.",
             bodyContent = box,
             primaryBtnText = "Simpan",
             onPrimaryClick = {
@@ -396,9 +398,10 @@ class StockerDialogs(
                     Toast.makeText(context, "Jumlah pengambilan harus lebih dari 0", Toast.LENGTH_SHORT).show()
                     false
                 } else {
+                    val newId = repo.newId("PK")
                     repo.pickups.add(
                         PickupEntry(
-                            id = repo.newId("PK"),
+                            id = newId,
                             date = etDate.text.toString().trim().ifBlank { todayText() },
                             partyId = party.id,
                             itemId = item.id,
@@ -413,6 +416,9 @@ class StockerDialogs(
                     repo.save()
                     onDataChanged()
                     Toast.makeText(context, "Pengambilan tersimpan", Toast.LENGTH_SHORT).show()
+                    repo.computeTransactionLedger().find { it.entryId == newId }?.let { savedRow ->
+                        onPrintReceiptRequested(savedRow)
+                    }
                     true
                 }
             }
@@ -505,9 +511,10 @@ class StockerDialogs(
                     false
                 } else {
                     val eq = if (item != null && item.defaultPrice > 0L) amt.toDouble() / item.defaultPrice else 0.0
+                    val newId = repo.newId("DP")
                     repo.deposits.add(
                         DepositEntry(
-                            id = repo.newId("DP"),
+                            id = newId,
                             date = etDate.text.toString().trim().ifBlank { todayText() },
                             partyId = party.id,
                             itemId = item?.id ?: "",
@@ -520,6 +527,9 @@ class StockerDialogs(
                     repo.save()
                     onDataChanged()
                     Toast.makeText(context, "Setoran tersimpan", Toast.LENGTH_SHORT).show()
+                    repo.computeTransactionLedger().find { it.entryId == newId }?.let { savedRow ->
+                        onPrintReceiptRequested(savedRow)
+                    }
                     true
                 }
             }
@@ -604,9 +614,10 @@ class StockerDialogs(
                     Toast.makeText(context, "Jumlah retur harus lebih dari 0", Toast.LENGTH_SHORT).show()
                     false
                 } else {
+                    val newId = repo.newId("RT")
                     repo.returns.add(
                         ReturnEntry(
-                            id = repo.newId("RT"),
+                            id = newId,
                             date = etDate.text.toString().trim().ifBlank { todayText() },
                             partyId = party.id,
                             itemId = item.id,
@@ -620,6 +631,9 @@ class StockerDialogs(
                     repo.save()
                     onDataChanged()
                     Toast.makeText(context, "Retur tersimpan & utang terpotong", Toast.LENGTH_SHORT).show()
+                    repo.computeTransactionLedger().find { it.entryId == newId }?.let { savedRow ->
+                        onPrintReceiptRequested(savedRow)
+                    }
                     true
                 }
             }
@@ -1262,7 +1276,8 @@ class StockerDialogs(
     fun showDetailAndPhotoDialog(
         title: String,
         detailText: String,
-        photoPath: String
+        photoPath: String,
+        printableTx: TransactionLedgerRow? = null
     ) {
         val box = createFormBody()
         val tv = TextView(context).apply {
@@ -1296,8 +1311,10 @@ class StockerDialogs(
             bodyContent = box,
             primaryBtnText = null,
             onPrimaryClick = null,
-            neutralBtnText = null,
-            onNeutralClick = null
+            neutralBtnText = if (printableTx != null) "Cetak / Kirim Struk" else null,
+            onNeutralClick = if (printableTx != null) {
+                { onPrintReceiptRequested(printableTx) }
+            } else null
         )
     }
 
