@@ -22,6 +22,7 @@ import com.mastiwul.stocker.auth.PinLoginActivity
 import com.mastiwul.stocker.data.StockerRepository
 import com.mastiwul.stocker.databinding.ActivityMainBinding
 import com.mastiwul.stocker.model.PartyType
+import com.mastiwul.stocker.print.ReceiptPrinterHelper
 import com.mastiwul.stocker.ui.OtomaxGridAdapter
 import com.mastiwul.stocker.ui.StockerDialogs
 import java.io.File
@@ -36,6 +37,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var repo: StockerRepository
     private lateinit var gridAdapter: OtomaxGridAdapter
     private lateinit var dialogs: StockerDialogs
+    private lateinit var printerHelper: ReceiptPrinterHelper
 
     private enum class ViewTab {
         TRANSAKSI,
@@ -118,6 +120,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         repo = StockerRepository(this)
+        printerHelper = ReceiptPrinterHelper(this)
         dialogs = StockerDialogs(
             context = this,
             repo = repo,
@@ -141,6 +144,9 @@ class MainActivity : AppCompatActivity() {
                         "*/*"
                     )
                 )
+            },
+            onPrintReceiptRequested = { txRow ->
+                printerHelper.showPrintOptionsDialog(txRow)
             },
             onDataChanged = {
                 refreshDashboard()
@@ -377,7 +383,8 @@ class MainActivity : AppCompatActivity() {
                             dialogs.showDetailAndPhotoDialog(
                                 title = tx.detailTitle,
                                 detailText = tx.detailText,
-                                photoPath = tx.photoPath
+                                photoPath = tx.photoPath,
+                                printableTx = tx
                             )
                         }
                     )
