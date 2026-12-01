@@ -42,6 +42,9 @@ class StockerDialogs(
     private val context: Context,
     private val repo: StockerRepository,
     private val requestPhotoCapture: (prefix: String, onSaved: (String) -> Unit) -> Unit,
+    private val onExportExcelRequested: () -> Unit,
+    private val onExportJsonRequested: () -> Unit,
+    private val onImportFileRequested: () -> Unit,
     private val onDataChanged: () -> Unit
 ) {
 
@@ -715,14 +718,290 @@ class StockerDialogs(
         )
     }
 
+    fun showExportImportDialog() {
+        val box = createFormBody()
+
+        val btnExcelOut = raisedButton("Ekspor Laporan Excel (.xlsx)", primary = true).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 12) }
+        }
+
+        val btnJsonOut = raisedButton("Ekspor Backup Penuh (.json)", primary = false).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 12) }
+        }
+
+        val btnImport = raisedButton("Impor / Pulihkan Data (.xlsx / .json)", primary = false).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        box.addView(btnExcelOut)
+        box.addView(btnJsonOut)
+        box.addView(btnImport)
+
+        val dialogHolder = arrayOfNulls<AlertDialog>(1)
+        val windowRoot = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_window)
+        }
+        val titleBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#DCE4F0"))
+            setPadding(24, 14, 16, 14)
+        }
+        val tvTitle = TextView(context).apply {
+            text = "Ekspor & Impor Data - Stocker"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnCloseX = raisedButton("✕", primary = false).apply {
+            setPadding(20, 6, 20, 6)
+            setOnClickListener { dialogHolder[0]?.dismiss() }
+        }
+        titleBar.addView(tvTitle)
+        titleBar.addView(btnCloseX)
+        windowRoot.addView(titleBar)
+
+        val tvBanner = TextView(context).apply {
+            text = "- Ekspor Excel (.xlsx) berisi 4 sheet (Transaksi, Master_Produk, Master_Reseller, Raw_Backup).\n- Pilih Impor untuk memulihkan data dari file .xlsx atau .json."
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#334155"))
+            background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_info_banner)
+            setPadding(20, 14, 20, 14)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(20, 16, 20, 4) }
+        }
+        windowRoot.addView(tvBanner)
+        windowRoot.addView(box)
+
+        val d = AlertDialog.Builder(context).setView(windowRoot).create()
+        d.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialogHolder[0] = d
+
+        btnExcelOut.setOnClickListener {
+            d.dismiss()
+            onExportExcelRequested()
+        }
+        btnJsonOut.setOnClickListener {
+            d.dismiss()
+            onExportJsonRequested()
+        }
+        btnImport.setOnClickListener {
+            d.dismiss()
+            onImportFileRequested()
+        }
+
+        d.show()
+    }
+
+    fun showMaintenanceDialog() {
+        val box = createFormBody()
+
+        val btnDeleteOneTx = raisedButton("1. Hapus Satu Histori Transaksi...", primary = false).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 12) }
+        }
+
+        val btnDeleteParty = raisedButton("2. Hapus Reseller + Semua Transaksinya...", primary = false).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 12) }
+        }
+
+        val btnDeleteItem = raisedButton("3. Hapus Produk + Semua Transaksinya...", primary = false).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 12) }
+        }
+
+        val btnClearAllTx = raisedButton("4. Kosongkan Semua Histori Transaksi (Reset Saldo)", primary = false).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setTextColor(Color.parseColor("#DC2626"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        box.addView(btnDeleteOneTx)
+        box.addView(btnDeleteParty)
+        box.addView(btnDeleteItem)
+        box.addView(btnClearAllTx)
+
+        val dialogHolder = arrayOfNulls<AlertDialog>(1)
+        val windowRoot = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_window)
+        }
+        val titleBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#DCE4F0"))
+            setPadding(24, 14, 16, 14)
+        }
+        val tvTitle = TextView(context).apply {
+            text = "Maintenance / Hapus Data - Stocker"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnCloseX = raisedButton("✕", primary = false).apply {
+            setPadding(20, 6, 20, 6)
+            setOnClickListener { dialogHolder[0]?.dismiss() }
+        }
+        titleBar.addView(tvTitle)
+        titleBar.addView(btnCloseX)
+        windowRoot.addView(titleBar)
+
+        val tvBanner = TextView(context).apply {
+            text = "- Histori transaksi terkunci di tabel utama agar aman dari salah sentuh.\n- Gunakan menu di bawah ini jika perlu menghapus transaksi atau membersihkan data."
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#334155"))
+            background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_info_banner)
+            setPadding(20, 14, 20, 14)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(20, 16, 20, 4) }
+        }
+        windowRoot.addView(tvBanner)
+        windowRoot.addView(box)
+
+        val d = AlertDialog.Builder(context).setView(windowRoot).create()
+        d.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialogHolder[0] = d
+
+        btnDeleteOneTx.setOnClickListener {
+            d.dismiss()
+            pickSingleTransactionToDelete()
+        }
+        btnDeleteParty.setOnClickListener {
+            d.dismiss()
+            pickPartyToPurge()
+        }
+        btnDeleteItem.setOnClickListener {
+            d.dismiss()
+            pickItemToPurge()
+        }
+        btnClearAllTx.setOnClickListener {
+            d.dismiss()
+            AlertDialog.Builder(context)
+                .setTitle("Kosongkan Semua Histori?")
+                .setMessage("Semua catatan Pengambilan, Setoran, Retur, dan Stok Masuk akan dihapus. Data Master Produk dan Reseller tetap ada.")
+                .setPositiveButton("Ya, Kosongkan") { _, _ ->
+                    val count = repo.clearAllTransactionHistory()
+                    onDataChanged()
+                    Toast.makeText(context, "$count histori transaksi berhasil dikosongkan", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+        }
+
+        d.show()
+    }
+
+    private fun pickSingleTransactionToDelete() {
+        val ledger = repo.computeTransactionLedger()
+        if (ledger.isEmpty()) {
+            Toast.makeText(context, "Belum ada histori transaksi", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = ledger.map {
+            "${it.date} | [${it.kind}] ${it.partyCode} ${it.partyName} (${it.itemName} ${it.pcsText})"
+        }.toTypedArray()
+
+        AlertDialog.Builder(context)
+            .setTitle("Pilih Histori Transaksi untuk Dihapus")
+            .setItems(labels) { _, idx ->
+                val target = ledger[idx]
+                AlertDialog.Builder(context)
+                    .setTitle("Konfirmasi Hapus Transaksi")
+                    .setMessage("Hapus transaksi ini?\n\n${target.detailText}")
+                    .setPositiveButton("Ya, Hapus") { _, _ ->
+                        repo.deleteTransactionByKindAndId(target.kind, target.entryId)
+                        onDataChanged()
+                        Toast.makeText(context, "Histori transaksi dihapus", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
+            .show()
+    }
+
+    private fun pickPartyToPurge() {
+        if (repo.parties.isEmpty()) return
+        val names = repo.parties.map { "${it.code} - ${it.name}" }.toTypedArray()
+        AlertDialog.Builder(context)
+            .setTitle("Pilih Reseller yang Akan Dihapus")
+            .setItems(names) { _, idx ->
+                val p = repo.parties[idx]
+                AlertDialog.Builder(context)
+                    .setTitle("Hapus Reseller & Riwayatnya?")
+                    .setMessage("Hapus ${p.code} - ${p.name} beserta seluruh riwayat pengambilan, setoran, dan returnya?")
+                    .setPositiveButton("Ya, Hapus Semua") { _, _ ->
+                        repo.deletePartyAndItsHistory(p.id)
+                        onDataChanged()
+                        Toast.makeText(context, "${p.code} & riwayatnya dihapus", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
+            .show()
+    }
+
+    private fun pickItemToPurge() {
+        if (repo.items.isEmpty()) return
+        val names = repo.items.map { "${it.code} - ${it.name}" }.toTypedArray()
+        AlertDialog.Builder(context)
+            .setTitle("Pilih Produk yang Akan Dihapus")
+            .setItems(names) { _, idx ->
+                val it = repo.items[idx]
+                AlertDialog.Builder(context)
+                    .setTitle("Hapus Produk & Riwayatnya?")
+                    .setMessage("Hapus ${it.code} - ${it.name} beserta seluruh riwayat stok masuk, pengambilan, dan returnya?")
+                    .setPositiveButton("Ya, Hapus Semua") { _, _ ->
+                        repo.deleteItemAndItsHistory(it.id)
+                        onDataChanged()
+                        Toast.makeText(context, "${it.code} & riwayatnya dihapus", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
+            .show()
+    }
+
     fun showMasterManagerDialog() {
         val box = createFormBody()
         val menuItems = listOf(
             "+ Tambah Produk Baru" to { showAddOrEditItemDialog(null) },
-            "Edit / Hapus Produk" to { pickItemToEdit() },
+            "Edit Produk" to { pickItemToEdit() },
             "+ Tambah Reseller / Pelanggan Baru" to { showAddOrEditPartyDialog(null) },
-            "Edit / Hapus Reseller / Pelanggan" to { pickPartyToEdit() },
-            "Ubah PIN Login Admin" to { showChangePinDialog() }
+            "Edit Reseller / Pelanggan" to { pickPartyToEdit() },
+            "Ubah PIN Login Admin" to { showChangePinDialog() },
+            "Maintenance / Hapus Data..." to { showMaintenanceDialog() }
         )
 
         val dialogHolder = arrayOfNulls<AlertDialog>(1)
@@ -785,8 +1064,8 @@ class StockerDialogs(
     fun showAddOrEditItemDialog(existing: StockItem?) {
         val box = createFormBody()
 
-        box.addView(label("Kode Produk"))
-        val etCode = input("BRG-02", existing?.code ?: String.format(Locale.US, "BRG-%02d", repo.items.size + 1))
+        box.addView(label("Kode Produk (Otomatis Tanpa '-' / Bisa Isi Manual)"))
+        val etCode = input("BRG02", existing?.code ?: repo.nextItemCode())
         box.addView(etCode)
 
         box.addView(label("Nama Produk (Bebas)"))
@@ -813,9 +1092,15 @@ class StockerDialogs(
         val etMin = input("12", (existing?.minStockAlert ?: 12).toString(), InputType.TYPE_CLASS_NUMBER)
         box.addView(etMin)
 
+        val hasHistory = existing != null && (
+            repo.stockIns.any { it.itemId == existing.id } ||
+                repo.pickups.any { it.itemId == existing.id } ||
+                repo.returns.any { it.itemId == existing.id }
+            )
+
         showOtomaxDialog(
             title = if (existing == null) "Tambah Produk Baru" else "Edit Produk",
-            bannerHint = "- Atur kode, nama produk, satuan dasar, konversi kemasan (lusin/dus), serta harga default.",
+            bannerHint = "- Kode otomatis tanpa tanda '-' (misal BRG01, BRG02) agar mudah difilter.",
             bodyContent = box,
             primaryBtnText = "Simpan",
             onPrimaryClick = {
@@ -824,9 +1109,10 @@ class StockerDialogs(
                     Toast.makeText(context, "Nama produk wajib diisi", Toast.LENGTH_SHORT).show()
                     false
                 } else {
+                    val codeVal = etCode.text.toString().replace("-", "").trim().ifBlank { repo.nextItemCode() }
                     val itemObj = StockItem(
                         id = existing?.id ?: repo.newId("ITM"),
-                        code = etCode.text.toString().trim().ifBlank { "BRG" },
+                        code = codeVal,
                         name = name,
                         baseUnit = etBaseUnit.text.toString().trim().ifBlank { "pcs" },
                         packUnit = etPackUnit.text.toString().trim().ifBlank { "lusin" },
@@ -846,8 +1132,8 @@ class StockerDialogs(
                     true
                 }
             },
-            neutralBtnText = if (existing != null) "Hapus" else null,
-            onNeutralClick = if (existing != null) {
+            neutralBtnText = if (existing != null && !hasHistory) "Hapus" else null,
+            onNeutralClick = if (existing != null && !hasHistory) {
                 {
                     repo.items.removeAll { it.id == existing.id }
                     repo.save()
@@ -870,8 +1156,8 @@ class StockerDialogs(
     fun showAddOrEditPartyDialog(existing: PartyAccount?) {
         val box = createFormBody()
 
-        box.addView(label("ID Reseller (Otomatis Berurutan / Bisa Isi Manual)"))
-        val etCode = input("Contoh: RS-02 atau BEP5411", existing?.code ?: repo.nextPartyCode())
+        box.addView(label("ID Reseller (Otomatis RS01, RS02... / Bisa Isi Manual)"))
+        val etCode = input("Contoh: RS02 atau BEP5411", existing?.code ?: repo.nextPartyCode())
         box.addView(etCode)
 
         box.addView(label("Nama Reseller / Sales / Pelanggan"))
@@ -893,9 +1179,15 @@ class StockerDialogs(
         val etNote = input("Area / Keterangan", existing?.note ?: "")
         box.addView(etNote)
 
+        val hasHistory = existing != null && (
+            repo.pickups.any { it.partyId == existing.id } ||
+                repo.deposits.any { it.partyId == existing.id } ||
+                repo.returns.any { it.partyId == existing.id }
+            )
+
         showOtomaxDialog(
             title = if (existing == null) "Tambah Reseller / Pelanggan" else "Edit Reseller / Pelanggan",
-            bannerHint = "- ID Reseller terisi otomatis berurutan, namun dapat diubah manual sesuai kebutuhan.",
+            bannerHint = "- ID Reseller otomatis tanpa tanda '-' (misal RS01, RS02) agar mudah difilter.",
             bodyContent = box,
             primaryBtnText = "Simpan",
             onPrimaryClick = {
@@ -904,7 +1196,7 @@ class StockerDialogs(
                     Toast.makeText(context, "Nama wajib diisi", Toast.LENGTH_SHORT).show()
                     false
                 } else {
-                    val codeVal = etCode.text.toString().trim().ifBlank { repo.nextPartyCode() }
+                    val codeVal = etCode.text.toString().replace("-", "").trim().ifBlank { repo.nextPartyCode() }
                     val type = if (spType.selectedItemPosition == 1) PartyType.NON_SALES else PartyType.SALES
                     val pObj = PartyAccount(
                         id = existing?.id ?: repo.newId("PTY"),
@@ -926,8 +1218,8 @@ class StockerDialogs(
                     true
                 }
             },
-            neutralBtnText = if (existing != null) "Hapus" else null,
-            onNeutralClick = if (existing != null) {
+            neutralBtnText = if (existing != null && !hasHistory) "Hapus" else null,
+            onNeutralClick = if (existing != null && !hasHistory) {
                 {
                     repo.parties.removeAll { it.id == existing.id }
                     repo.save()
@@ -970,8 +1262,7 @@ class StockerDialogs(
     fun showDetailAndPhotoDialog(
         title: String,
         detailText: String,
-        photoPath: String,
-        onDelete: (() -> Unit)? = null
+        photoPath: String
     ) {
         val box = createFormBody()
         val tv = TextView(context).apply {
@@ -1005,22 +1296,8 @@ class StockerDialogs(
             bodyContent = box,
             primaryBtnText = null,
             onPrimaryClick = null,
-            neutralBtnText = if (onDelete != null) "Hapus Transaksi" else null,
-            onNeutralClick = if (onDelete != null) {
-                {
-                    AlertDialog.Builder(context)
-                        .setTitle("Konfirmasi Hapus")
-                        .setMessage("Hapus catatan ini? Stok dan utang akan otomatis dihitung ulang.")
-                        .setPositiveButton("Ya, Hapus") { _, _ ->
-                            onDelete()
-                            repo.save()
-                            onDataChanged()
-                            Toast.makeText(context, "Transaksi dihapus", Toast.LENGTH_SHORT).show()
-                        }
-                        .setNegativeButton("Batal", null)
-                        .show()
-                }
-            } else null
+            neutralBtnText = null,
+            onNeutralClick = null
         )
     }
 
