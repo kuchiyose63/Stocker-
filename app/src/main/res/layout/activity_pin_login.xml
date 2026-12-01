@@ -1,67 +1,79 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F4F6F9"
+    android:background="#CBD5E1"
     android:gravity="center"
     android:orientation="vertical"
     android:padding="24dp">
 
-    <com.google.android.material.card.MaterialCardView
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:backgroundTint="#FFFFFF"
-        app:cardCornerRadius="12dp"
-        app:cardElevation="3dp">
+        android:background="@drawable/bg_otomax_window"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#0D47A1"
+            android:paddingLeft="14dp"
+            android:paddingTop="10dp"
+            android:paddingRight="14dp"
+            android:paddingBottom="10dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Login Admin - Stocker"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="20dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Stocker Admin"
-                android:textColor="#0D47A1"
-                android:textSize="20sp"
-                android:textStyle="bold" />
+            android:padding="18dp">
 
             <TextView
                 android:id="@+id/tvPinSubtitle"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_otomax_info_banner"
+                android:padding="10dp"
                 android:text="Masukkan PIN lokal admin"
-                android:textColor="#475569"
-                android:textSize="13sp" />
+                android:textColor="#334155"
+                android:textSize="12.5sp" />
 
             <EditText
                 android:id="@+id/etPin"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="16dp"
-                android:background="@android:drawable/edit_text"
+                android:layout_height="46dp"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_otomax_input"
                 android:gravity="center"
                 android:hint="PIN Admin"
                 android:inputType="numberPassword"
                 android:letterSpacing="0.25"
                 android:maxLength="8"
+                android:padding="10dp"
                 android:textColor="#0F172A"
                 android:textSize="18sp"
                 android:textStyle="bold" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnUnlock"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="44dp"
                 android:layout_marginTop="14dp"
-                android:backgroundTint="#0D47A1"
+                android:background="@drawable/bg_otomax_button_primary"
                 android:text="Masuk"
+                android:textAllCaps="false"
                 android:textColor="#FFFFFF"
+                android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
 </LinearLayout>
