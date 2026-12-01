@@ -14,6 +14,8 @@ import com.mastiwul.stocker.model.ReturnEntry
 import com.mastiwul.stocker.model.StockInEntry
 import com.mastiwul.stocker.model.StockItem
 import com.mastiwul.stocker.model.TransactionLedgerRow
+import org.apache.poi.ss.usermodel.DataFormatter
+import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -55,7 +57,16 @@ class StockerRepository(private val context: Context) {
             val digits = Regex("(\\d+)").findAll(p.code).lastOrNull()?.value?.toIntOrNull() ?: 0
             if (digits > maxNum) maxNum = digits
         }
-        return String.format(Locale.US, "RS-%02d", maxNum + 1)
+        return String.format(Locale.US, "RS%02d", maxNum + 1)
+    }
+
+    fun nextItemCode(): String {
+        var maxNum = 0
+        for (it in items) {
+            val digits = Regex("(\\d+)").findAll(it.code).lastOrNull()?.value?.toIntOrNull() ?: 0
+            if (digits > maxNum) maxNum = digits
+        }
+        return String.format(Locale.US, "BRG%02d", maxNum + 1)
     }
 
     fun savePhotoFromUri(uri: Uri, prefix: String): String {
@@ -93,29 +104,39 @@ class StockerRepository(private val context: Context) {
     }
 
     fun load() {
-        items.clear()
-        parties.clear()
-        stockIns.clear()
-        pickups.clear()
-        deposits.clear()
-        returns.clear()
-
         if (!dbFile.exists() || dbFile.length() == 0L) {
+            items.clear()
+            parties.clear()
+            stockIns.clear()
+            pickups.clear()
+            deposits.clear()
+            returns.clear()
             seedDefaultTemplateIfEmpty()
             save()
             return
         }
+        parseJsonIntoMemory(dbFile.readText())
+    }
 
-        try {
-            val root = JSONObject(dbFile.readText())
+    private fun parseJsonIntoMemory(rawJson: String): Boolean {
+        return try {
+            val root = JSONObject(rawJson)
+            val newItems = mutableListOf<StockItem>()
+            val newParties = mutableListOf<PartyAccount>()
+            val newStockIns = mutableListOf<StockInEntry>()
+            val newPickups = mutableListOf<PickupEntry>()
+            val newDeposits = mutableListOf<DepositEntry>()
+            val newReturns = mutableListOf<ReturnEntry>()
 
             val itemArr = root.optJSONArray("items") ?: JSONArray()
             for (i in 0 until itemArr.length()) {
                 val o = itemArr.getJSONObject(i)
-                items.add(
+                val rawCode = o.optString("code", String.format(Locale.US, "BRG%02d", i + 1))
+                val cleanCode = rawCode.replace("-", "").trim().ifBlank { String.format(Locale.US, "BRG%02d", i + 1) }
+                newItems.add(
                     StockItem(
                         id = o.getString("id"),
-                        code = o.optString("code", "BRG-0${i + 1}"),
+                        code = cleanCode,
                         name = o.getString("name"),
                         baseUnit = o.optString("baseUnit", "pcs"),
                         packUnit = o.optString("packUnit", "lusin"),
@@ -130,9 +151,9 @@ class StockerRepository(private val context: Context) {
             for (i in 0 until partyArr.length()) {
                 val o = partyArr.getJSONObject(i)
                 val typeStr = o.optString("type", PartyType.SALES.name)
-                val savedCode = o.optString("code", "").trim()
-                val resolvedCode = savedCode.ifBlank { String.format(Locale.US, "RS-%02d", i + 1) }
-                parties.add(
+                val savedCode = o.optString("code", "").replace("-", "").trim()
+                val resolvedCode = savedCode.ifBlank { String.format(Locale.US, "RS%02d", i + 1) }
+                newParties.add(
                     PartyAccount(
                         id = o.getString("id"),
                         code = resolvedCode,
@@ -147,7 +168,7 @@ class StockerRepository(private val context: Context) {
             val inArr = root.optJSONArray("stockIns") ?: JSONArray()
             for (i in 0 until inArr.length()) {
                 val o = inArr.getJSONObject(i)
-                stockIns.add(
+                newStockIns.add(
                     StockInEntry(
                         id = o.getString("id"),
                         date = o.getString("date"),
@@ -162,7 +183,7 @@ class StockerRepository(private val context: Context) {
             val pickArr = root.optJSONArray("pickups") ?: JSONArray()
             for (i in 0 until pickArr.length()) {
                 val o = pickArr.getJSONObject(i)
-                pickups.add(
+                newPickups.add(
                     PickupEntry(
                         id = o.getString("id"),
                         date = o.getString("date"),
@@ -181,7 +202,7 @@ class StockerRepository(private val context: Context) {
             val depArr = root.optJSONArray("deposits") ?: JSONArray()
             for (i in 0 until depArr.length()) {
                 val o = depArr.getJSONObject(i)
-                deposits.add(
+                newDeposits.add(
                     DepositEntry(
                         id = o.getString("id"),
                         date = o.getString("date"),
@@ -198,7 +219,7 @@ class StockerRepository(private val context: Context) {
             val retArr = root.optJSONArray("returns") ?: JSONArray()
             for (i in 0 until retArr.length()) {
                 val o = retArr.getJSONObject(i)
-                returns.add(
+                newReturns.add(
                     ReturnEntry(
                         id = o.getString("id"),
                         date = o.getString("date"),
@@ -212,11 +233,26 @@ class StockerRepository(private val context: Context) {
                     )
                 )
             }
+
+            items.clear()
+            items.addAll(newItems)
+            parties.clear()
+            parties.addAll(newParties)
+            stockIns.clear()
+            stockIns.addAll(newStockIns)
+            pickups.clear()
+            pickups.addAll(newPickups)
+            deposits.clear()
+            deposits.addAll(newDeposits)
+            returns.clear()
+            returns.addAll(newReturns)
+            true
         } catch (_: Exception) {
+            false
         }
     }
 
-    fun save() {
+    fun exportToJsonString(): String {
         val root = JSONObject()
 
         val itemArr = JSONArray()
@@ -320,14 +356,18 @@ class StockerRepository(private val context: Context) {
         }
         root.put("returns", retArr)
 
-        dbFile.writeText(root.toString())
+        return root.toString(2)
+    }
+
+    fun save() {
+        dbFile.writeText(exportToJsonString())
     }
 
     private fun seedDefaultTemplateIfEmpty() {
         items.add(
             StockItem(
                 id = "ITEM_DEFAULT",
-                code = "BRG-01",
+                code = "BRG01",
                 name = "Barang Umum (Contoh)",
                 baseUnit = "pcs",
                 packUnit = "lusin",
@@ -339,12 +379,268 @@ class StockerRepository(private val context: Context) {
         parties.add(
             PartyAccount(
                 id = "PARTY_UMUM",
-                code = "RS-01",
+                code = "RS01",
                 name = "Pelanggan / Toko Umum",
                 type = PartyType.NON_SALES,
                 note = "Pengambil non-sales"
             )
         )
+    }
+
+    fun deleteTransactionByKindAndId(kind: String, entryId: String) {
+        when (kind) {
+            "AMBIL" -> pickups.removeAll { it.id == entryId }
+            "SETOR" -> deposits.removeAll { it.id == entryId }
+            "RETUR" -> returns.removeAll { it.id == entryId }
+            "MASUK" -> stockIns.removeAll { it.id == entryId }
+        }
+        save()
+    }
+
+    fun clearAllTransactionHistory(): Int {
+        val total = pickups.size + deposits.size + returns.size + stockIns.size
+        pickups.clear()
+        deposits.clear()
+        returns.clear()
+        stockIns.clear()
+        save()
+        return total
+    }
+
+    fun deletePartyAndItsHistory(partyId: String) {
+        parties.removeAll { it.id == partyId }
+        pickups.removeAll { it.partyId == partyId }
+        deposits.removeAll { it.partyId == partyId }
+        returns.removeAll { it.partyId == partyId }
+        save()
+    }
+
+    fun deleteItemAndItsHistory(itemId: String) {
+        items.removeAll { it.id == itemId }
+        stockIns.removeAll { it.itemId == itemId }
+        pickups.removeAll { it.itemId == itemId }
+        returns.removeAll { it.itemId == itemId }
+        save()
+    }
+
+    fun exportToExcelUri(uri: Uri): Boolean {
+        return try {
+            val wb = XSSFWorkbook()
+
+            val sTx = wb.createSheet("Transaksi")
+            val txHeaders = listOf("No", "Jenis", "Tanggal", "ID_RS", "Nama_RS", "Kode_Brg", "Nama_Brg", "Pcs", "Bayar_Rp", "Sisa_Stok", "Sisa_Utang_Rp")
+            val rHeadTx = sTx.createRow(0)
+            txHeaders.forEachIndexed { idx, h -> rHeadTx.createCell(idx).setCellValue(h) }
+            val ledger = computeTransactionLedger()
+            ledger.forEachIndexed { idx, row ->
+                val r = sTx.createRow(idx + 1)
+                r.createCell(0).setCellValue((idx + 1).toDouble())
+                r.createCell(1).setCellValue(row.kind)
+                r.createCell(2).setCellValue(row.date)
+                r.createCell(3).setCellValue(row.partyCode)
+                r.createCell(4).setCellValue(row.partyName)
+                r.createCell(5).setCellValue(row.itemCode)
+                r.createCell(6).setCellValue(row.itemName)
+                r.createCell(7).setCellValue(row.pcsText)
+                r.createCell(8).setCellValue(row.paidAmount.toDouble())
+                r.createCell(9).setCellValue(row.remainingCustomerStockText)
+                r.createCell(10).setCellValue(if (row.isCustomerTx) row.remainingCustomerDebt.toDouble() else 0.0)
+            }
+
+            val sProd = wb.createSheet("Master_Produk")
+            val prodHeaders = listOf("Kode", "Nama_Produk", "Satuan_Dasar", "Satuan_Kemasan", "Isi_Per_Kemasan", "Harga_Satuan", "Min_Stok", "Stok_Gudang")
+            val rHeadProd = sProd.createRow(0)
+            prodHeaders.forEachIndexed { idx, h -> rHeadProd.createCell(idx).setCellValue(h) }
+            computeItemBalances().forEachIndexed { idx, b ->
+                val r = sProd.createRow(idx + 1)
+                r.createCell(0).setCellValue(b.item.code)
+                r.createCell(1).setCellValue(b.item.name)
+                r.createCell(2).setCellValue(b.item.baseUnit)
+                r.createCell(3).setCellValue(b.item.packUnit)
+                r.createCell(4).setCellValue(b.item.unitsPerPack.toDouble())
+                r.createCell(5).setCellValue(b.item.defaultPrice.toDouble())
+                r.createCell(6).setCellValue(b.item.minStockAlert.toDouble())
+                r.createCell(7).setCellValue(b.warehouseStock.toDouble())
+            }
+
+            val sRs = wb.createSheet("Master_Reseller")
+            val rsHeaders = listOf("ID_Reseller", "Nama", "Kategori", "No_HP", "Catatan", "Stok_Dipegang", "Sisa_Utang_Rp")
+            val rHeadRs = sRs.createRow(0)
+            rsHeaders.forEachIndexed { idx, h -> rHeadRs.createCell(idx).setCellValue(h) }
+            computePartyBalances().forEachIndexed { idx, pb ->
+                val r = sRs.createRow(idx + 1)
+                r.createCell(0).setCellValue(pb.party.code)
+                r.createCell(1).setCellValue(pb.party.name)
+                r.createCell(2).setCellValue(pb.party.type.name)
+                r.createCell(3).setCellValue(pb.party.phone)
+                r.createCell(4).setCellValue(pb.party.note)
+                r.createCell(5).setCellValue(pb.remainingUnitsHeld)
+                r.createCell(6).setCellValue(pb.remainingDebt.toDouble())
+            }
+
+            val sRaw = wb.createSheet("Raw_Backup")
+            val rawJson = exportToJsonString()
+            val chunks = rawJson.chunked(30000)
+            chunks.forEachIndexed { idx, chunk ->
+                val r = sRaw.createRow(idx)
+                r.createCell(0).setCellValue(chunk)
+            }
+
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                wb.write(out)
+            }
+            wb.close()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun exportToJsonUri(uri: Uri): Boolean {
+        return try {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(exportToJsonString().toByteArray(Charsets.UTF_8))
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun importFromUri(uri: Uri): Pair<Boolean, String> {
+        return try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return false to "File tidak dapat dibaca"
+
+            val textHead = bytes.take(100).toByteArray().toString(Charsets.UTF_8).trim()
+            if (textHead.startsWith("{")) {
+                val ok = parseJsonIntoMemory(bytes.toString(Charsets.UTF_8))
+                if (ok) {
+                    save()
+                    return true to "Impor Backup JSON berhasil (${parties.size} RS, ${items.size} Produk)"
+                } else {
+                    return false to "Format file JSON tidak valid"
+                }
+            }
+
+            val wb = XSSFWorkbook(bytes.inputStream())
+            val fmt = DataFormatter()
+
+            val rawSheet = wb.getSheet("Raw_Backup")
+            if (rawSheet != null) {
+                val sb = StringBuilder()
+                for (rIdx in 0..rawSheet.lastRowNum) {
+                    val cellVal = rawSheet.getRow(rIdx)?.getCell(0)?.stringCellValue.orEmpty()
+                    sb.append(cellVal)
+                }
+                val fullJson = sb.toString()
+                if (fullJson.trim().startsWith("{") && parseJsonIntoMemory(fullJson)) {
+                    wb.close()
+                    save()
+                    return true to "Impor penuh dari Excel Backup berhasil (${parties.size} RS, ${items.size} Produk)"
+                }
+            }
+
+            var importedProducts = 0
+            var importedParties = 0
+
+            val prodSheet = wb.getSheet("Master_Produk")
+            if (prodSheet != null) {
+                for (rIdx in 1..prodSheet.lastRowNum) {
+                    val row = prodSheet.getRow(rIdx) ?: continue
+                    val code = fmt.formatCellValue(row.getCell(0)).replace("-", "").trim()
+                    val name = fmt.formatCellValue(row.getCell(1)).trim()
+                    if (name.isBlank()) continue
+                    val baseUnit = fmt.formatCellValue(row.getCell(2)).trim().ifBlank { "pcs" }
+                    val packUnit = fmt.formatCellValue(row.getCell(3)).trim().ifBlank { "lusin" }
+                    val perPack = fmt.formatCellValue(row.getCell(4)).replace(",", "").toIntOrNull()?.coerceAtLeast(1) ?: 12
+                    val price = fmt.formatCellValue(row.getCell(5)).replace(",", "").replace(".", "").toLongOrNull() ?: 0L
+                    val minAlert = fmt.formatCellValue(row.getCell(6)).replace(",", "").toIntOrNull() ?: 10
+                    val initStock = fmt.formatCellValue(row.getCell(7)).replace(",", "").toIntOrNull() ?: 0
+
+                    val resolvedCode = code.ifBlank { nextItemCode() }
+                    val existingIdx = items.indexOfFirst { it.code.equals(resolvedCode, ignoreCase = true) }
+                    if (existingIdx >= 0) {
+                        val old = items[existingIdx]
+                        items[existingIdx] = old.copy(
+                            name = name,
+                            baseUnit = baseUnit,
+                            packUnit = packUnit,
+                            unitsPerPack = perPack,
+                            defaultPrice = price,
+                            minStockAlert = minAlert
+                        )
+                    } else {
+                        val newItem = StockItem(
+                            id = newId("ITM"),
+                            code = resolvedCode,
+                            name = name,
+                            baseUnit = baseUnit,
+                            packUnit = packUnit,
+                            unitsPerPack = perPack,
+                            defaultPrice = price,
+                            minStockAlert = minAlert
+                        )
+                        items.add(newItem)
+                        if (initStock > 0) {
+                            stockIns.add(
+                                StockInEntry(
+                                    id = newId("IN"),
+                                    date = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")).format(java.util.Date()),
+                                    itemId = newItem.id,
+                                    qtyBase = initStock,
+                                    note = "Stok Awal Impor Excel"
+                                )
+                            )
+                        }
+                    }
+                    importedProducts++
+                }
+            }
+
+            val rsSheet = wb.getSheet("Master_Reseller")
+            if (rsSheet != null) {
+                for (rIdx in 1..rsSheet.lastRowNum) {
+                    val row = rsSheet.getRow(rIdx) ?: continue
+                    val code = fmt.formatCellValue(row.getCell(0)).replace("-", "").trim()
+                    val name = fmt.formatCellValue(row.getCell(1)).trim()
+                    if (name.isBlank()) continue
+                    val catRaw = fmt.formatCellValue(row.getCell(2)).trim().uppercase(Locale.US)
+                    val type = if (catRaw.contains("NON")) PartyType.NON_SALES else PartyType.SALES
+                    val phone = fmt.formatCellValue(row.getCell(3)).trim()
+                    val note = fmt.formatCellValue(row.getCell(4)).trim()
+
+                    val resolvedCode = code.ifBlank { nextPartyCode() }
+                    val existingIdx = parties.indexOfFirst { it.code.equals(resolvedCode, ignoreCase = true) }
+                    if (existingIdx >= 0) {
+                        val old = parties[existingIdx]
+                        parties[existingIdx] = old.copy(name = name, type = type, phone = phone, note = note)
+                    } else {
+                        parties.add(
+                            PartyAccount(
+                                id = newId("PTY"),
+                                code = resolvedCode,
+                                name = name,
+                                type = type,
+                                phone = phone,
+                                note = note
+                            )
+                        )
+                    }
+                    importedParties++
+                }
+            }
+
+            wb.close()
+            if (importedProducts > 0 || importedParties > 0) {
+                save()
+                true to "Impor Excel berhasil: $importedProducts produk, $importedParties reseller"
+            } else {
+                false to "Sheet tidak ditemukan. Gunakan file hasil Ekspor Stocker"
+            }
+        } catch (e: Exception) {
+            false to "Gagal impor file: ${e.message ?: "format tidak didukung"}"
+        }
     }
 
     fun computeItemBalances(): List<ItemBalanceSummary> {
