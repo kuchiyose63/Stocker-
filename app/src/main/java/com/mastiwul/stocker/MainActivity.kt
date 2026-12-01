@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private var currentTab = ViewTab.TRANSAKSI
     private var productSubTab = ProductSubTab.LIST_PRODUK
     private var filterQuery = ""
+    private var noteFilterQuery = ""
     private val rupiahFmt = NumberFormat.getNumberInstance(Locale("id", "ID"))
 
     private var pendingPrefix = "doc"
@@ -175,6 +176,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 binding.llProductSubMenu.visibility =
                     if (currentTab == ViewTab.PRODUK) View.VISIBLE else View.GONE
+                binding.etFilterNote.visibility =
+                    if (currentTab == ViewTab.RESELLER) View.VISIBLE else View.GONE
                 refreshDashboard()
             }
 
@@ -203,8 +206,18 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) {}
         })
 
+        binding.etFilterNote.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                noteFilterQuery = s?.toString()?.trim().orEmpty()
+                refreshDashboard()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
         binding.btnClearFilter.setOnClickListener {
             binding.etFilter.setText("")
+            binding.etFilterNote.setText("")
         }
 
         binding.btnPopupAction.setOnClickListener { anchor ->
@@ -254,6 +267,15 @@ class MainActivity : AppCompatActivity() {
         binding.btnSubProductStock.setTextColor(if (!isList) Color.WHITE else Color.parseColor("#0F172A"))
     }
 
+    private fun formatStockNumber(value: Double): String {
+        val clean = if (kotlin.math.abs(value) < 0.001) 0.0 else value
+        return if (clean % 1.0 == 0.0) {
+            rupiahFmt.format(clean.toLong())
+        } else {
+            String.format(Locale.US, "%.1f", clean)
+        }
+    }
+
     private fun launchPhotoChooser(prefix: String, onSaved: (String) -> Unit) {
         pendingPrefix = prefix
         onPhotoResultCallback = onSaved
@@ -278,14 +300,15 @@ class MainActivity : AppCompatActivity() {
         val partySummaries = repo.computePartyBalances()
 
         val totalGudang = itemSummaries.sumOf { it.warehouseStock }
-        val totalDiLuar = itemSummaries.sumOf { it.distributedStock }
+        val totalDiLuar = partySummaries.sumOf { it.remainingUnitsHeld.coerceAtLeast(0.0) }
         val totalSetoranRp = partySummaries.sumOf { it.totalDeposit }
         val totalPiutangRp = partySummaries.sumOf { it.remainingDebt }.coerceAtLeast(0L)
 
-        binding.tvSummaryTop.text = "Gudang: ${rupiahFmt.format(totalGudang)} • Di Luar: ${rupiahFmt.format(totalDiLuar)}"
+        binding.tvSummaryTop.text = "Gudang: ${rupiahFmt.format(totalGudang)} • Di Luar: ${formatStockNumber(totalDiLuar)}"
         binding.tvSummaryBottom.text = "Setoran: Rp ${rupiahFmt.format(totalSetoranRp)} • Piutang: Rp ${rupiahFmt.format(totalPiutangRp)}"
 
         val q = filterQuery.lowercase(Locale.getDefault())
+        val qNote = noteFilterQuery.lowercase(Locale.getDefault())
 
         when (currentTab) {
             ViewTab.TRANSAKSI -> {
@@ -464,29 +487,26 @@ class MainActivity : AppCompatActivity() {
             ViewTab.RESELLER -> {
                 val cols = listOf(
                     OtomaxGridAdapter.ColumnSpec("No", 44, Gravity.CENTER),
-                    OtomaxGridAdapter.ColumnSpec("ID", 76, Gravity.START or Gravity.CENTER_VERTICAL),
-                    OtomaxGridAdapter.ColumnSpec("Nama", 155, Gravity.START or Gravity.CENTER_VERTICAL),
-                    OtomaxGridAdapter.ColumnSpec("Jumlah Stok", 90, Gravity.END or Gravity.CENTER_VERTICAL),
-                    OtomaxGridAdapter.ColumnSpec("Sisa Utang", 102, Gravity.END or Gravity.CENTER_VERTICAL)
+                    OtomaxGridAdapter.ColumnSpec("ID", 72, Gravity.START or Gravity.CENTER_VERTICAL),
+                    OtomaxGridAdapter.ColumnSpec("Nama", 145, Gravity.START or Gravity.CENTER_VERTICAL),
+                    OtomaxGridAdapter.ColumnSpec("Jumlah Stok", 88, Gravity.END or Gravity.CENTER_VERTICAL),
+                    OtomaxGridAdapter.ColumnSpec("Sisa Utang", 102, Gravity.END or Gravity.CENTER_VERTICAL),
+                    OtomaxGridAdapter.ColumnSpec("Catatan", 130, Gravity.START or Gravity.CENTER_VERTICAL)
                 )
                 gridAdapter.buildHeaderInto(binding.llTableHeader, cols)
 
-                val filteredParties = if (q.isBlank()) {
-                    partySummaries
-                } else {
-                    partySummaries.filter {
-                        it.party.code.lowercase().contains(q) ||
-                            it.party.name.lowercase().contains(q)
-                    }
+                val filteredParties = partySummaries.filter { ps ->
+                    val matchIdOrName = q.isBlank() ||
+                        ps.party.code.lowercase().contains(q) ||
+                        ps.party.name.lowercase().contains(q)
+                    val matchNote = qNote.isBlank() ||
+                        ps.party.note.lowercase().contains(qNote)
+                    matchIdOrName && matchNote
                 }
 
                 val rows = filteredParties.mapIndexed { idx, ps ->
                     val tag = if (ps.party.type == PartyType.SALES) "" else " [NON-SALES]"
-                    val stokStr = if (ps.remainingUnitsHeld % 1.0 == 0.0) {
-                        rupiahFmt.format(ps.remainingUnitsHeld.toLong())
-                    } else {
-                        String.format(Locale.US, "%.1f", ps.remainingUnitsHeld)
-                    }
+                    val stokStr = formatStockNumber(ps.remainingUnitsHeld)
                     val debtColor = if (ps.remainingDebt > 0L) {
                         Color.parseColor("#D97706")
                     } else {
@@ -499,14 +519,16 @@ class MainActivity : AppCompatActivity() {
                             ps.party.code,
                             "${ps.party.name}$tag",
                             "$stokStr pcs",
-                            "Rp ${rupiahFmt.format(ps.remainingDebt)}"
+                            "Rp ${rupiahFmt.format(ps.remainingDebt)}",
+                            ps.party.note.ifBlank { "-" }
                         ),
                         textColors = listOf(
                             Color.parseColor("#334155"),
                             Color.parseColor("#0D47A1"),
                             Color.parseColor("#0F172A"),
                             Color.parseColor("#0F172A"),
-                            debtColor
+                            debtColor,
+                            Color.parseColor("#475569")
                         ),
                         onClick = {
                             dialogs.showDetailAndPhotoDialog(
@@ -514,6 +536,7 @@ class MainActivity : AppCompatActivity() {
                                 detailText = """
                                     ID Reseller: ${ps.party.code}
                                     Kategori: ${ps.party.type.name}
+                                    Catatan: ${ps.party.note.ifBlank { "-" }}
                                     Total Ambil: ${rupiahFmt.format(ps.totalPickedUnits)} unit
                                     Total Setor (Setara): ${String.format(Locale.US, "%.2f", ps.totalDepositedUnits)} unit
                                     Total Retur: ${rupiahFmt.format(ps.totalReturnedUnits)} unit
@@ -549,8 +572,10 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 gridAdapter.submitTable(cols, rows)
-                val sumUtang = filteredParties.sumOf { it.remainingDebt }.coerceAtLeast(0L)
-                binding.tvBottomStatus.text = "Jumlah reseller: ${rows.size} • Total Utang: Rp ${rupiahFmt.format(sumUtang)}"
+                val sumStokRs = filteredParties.sumOf { it.remainingUnitsHeld.coerceAtLeast(0.0) }
+                val sumUtangRs = filteredParties.sumOf { it.remainingDebt }.coerceAtLeast(0L)
+                binding.tvBottomStatus.text =
+                    "RS: ${rows.size} • Stok: ${formatStockNumber(sumStokRs)} pcs • Utang: Rp ${rupiahFmt.format(sumUtangRs)}"
             }
         }
     }
