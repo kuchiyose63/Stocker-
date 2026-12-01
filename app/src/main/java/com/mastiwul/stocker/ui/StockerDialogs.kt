@@ -126,7 +126,6 @@ class StockerDialogs(
             background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_window)
         }
 
-        // Bilah judul ala OtomaX dengan tombol [X] timbul
         val titleBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -154,7 +153,6 @@ class StockerDialogs(
         }
         windowRoot.addView(dividerTop)
 
-        // Banner kuning pucat petunjuk seperti di OtomaX
         if (bannerHint.isNotBlank()) {
             val tvBanner = TextView(context).apply {
                 text = bannerHint
@@ -172,7 +170,6 @@ class StockerDialogs(
             windowRoot.addView(tvBanner)
         }
 
-        // Konten form yang bisa digulir
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -183,7 +180,6 @@ class StockerDialogs(
         scroll.addView(bodyContent)
         windowRoot.addView(scroll)
 
-        // Panel tombol bawah timbul 3D bevel
         val dividerBottom = View(context).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 3)
             setBackgroundColor(Color.parseColor("#CBD5E1"))
@@ -313,7 +309,7 @@ class StockerDialogs(
         box.addView(label("Reseller / Pelanggan"))
         val partyIdx = repo.parties.indexOfFirst { it.id == preselectedPartyId }.coerceAtLeast(0)
         val spParty = styledSpinner(
-            repo.parties.map { "${it.name} [${if (it.type == PartyType.SALES) "SALES" else "NON-SALES"}]" },
+            repo.parties.map { "${it.code} - ${it.name}" },
             partyIdx
         )
         box.addView(spParty)
@@ -322,7 +318,7 @@ class StockerDialogs(
         val itemBalances = repo.computeItemBalances()
         val itemIdx = repo.items.indexOfFirst { it.id == preselectedItemId }.coerceAtLeast(0)
         val spItem = styledSpinner(
-            itemBalances.map { "${it.item.name} (Gudang: ${numFmt.format(it.warehouseStock)} ${it.item.baseUnit})" },
+            itemBalances.map { "${it.item.code} - ${it.item.name} (Gudang: ${numFmt.format(it.warehouseStock)} ${it.item.baseUnit})" },
             itemIdx
         )
         box.addView(spItem)
@@ -382,7 +378,7 @@ class StockerDialogs(
 
         showOtomaxDialog(
             title = "Catat Pengambilan Barang",
-            bannerHint = "- Gunakan form ini untuk mencatat barang keluar dari gudang ke reseller/pelanggan.\n- Stok gudang berkurang otomatis dan tagihan piutang tercatat.",
+            bannerHint = "- Gunakan form ini untuk mencatat barang keluar ke reseller/pelanggan.\n- Stok pelanggan bertambah dan tagihan utang tercatat otomatis.",
             bodyContent = box,
             primaryBtnText = "Simpan",
             onPrimaryClick = {
@@ -438,14 +434,14 @@ class StockerDialogs(
         box.addView(label("Reseller / Pelanggan Penyetor"))
         val partyIdx = repo.parties.indexOfFirst { it.id == preselectedPartyId }.coerceAtLeast(0)
         val spParty = styledSpinner(
-            partySummaries.map { "${it.party.name} (Piutang: Rp ${numFmt.format(it.remainingDebt)})" },
+            partySummaries.map { "${it.party.code} - ${it.party.name} (Utang: Rp ${numFmt.format(it.remainingDebt)})" },
             partyIdx
         )
         box.addView(spParty)
 
         box.addView(label("Produk Patokan Konversi Unit (Opsional)"))
         val spItem = styledSpinner(
-            repo.items.map { "${it.name} (@ Rp ${numFmt.format(it.defaultPrice)})" }
+            repo.items.map { "${it.code} - ${it.name} (@ Rp ${numFmt.format(it.defaultPrice)})" }
         )
         box.addView(spItem)
 
@@ -494,7 +490,7 @@ class StockerDialogs(
 
         showOtomaxDialog(
             title = "Catat Setoran / Pembayaran",
-            bannerHint = "- Gunakan form ini untuk mencatat uang setoran masuk dari reseller/pelanggan.\n- Ketuk tombol 'Isi Lunas' untuk mengisi otomatis sesuai sisa piutang.",
+            bannerHint = "- Gunakan form ini untuk mencatat uang setoran masuk dari reseller/pelanggan.\n- Ketuk tombol 'Isi Lunas' untuk mengisi otomatis sesuai sisa utang.",
             bodyContent = box,
             primaryBtnText = "Simpan",
             onPrimaryClick = {
@@ -543,25 +539,25 @@ class StockerDialogs(
 
         box.addView(label("Reseller / Pelanggan yang Meretur"))
         val partyIdx = repo.parties.indexOfFirst { it.id == preselectedPartyId }.coerceAtLeast(0)
-        val spParty = styledSpinner(repo.parties.map { it.name }, partyIdx)
+        val spParty = styledSpinner(repo.parties.map { "${it.code} - ${it.name}" }, partyIdx)
         box.addView(spParty)
 
         box.addView(label("Produk Diretur"))
         val itemIdx = repo.items.indexOfFirst { it.id == preselectedItemId }.coerceAtLeast(0)
-        val spItem = styledSpinner(repo.items.map { "${it.name} (${it.baseUnit})" }, itemIdx)
+        val spItem = styledSpinner(repo.items.map { "${it.code} - ${it.name} (${it.baseUnit})" }, itemIdx)
         box.addView(spItem)
 
         box.addView(label("Jumlah Retur (Satuan Dasar)"))
         val etQty = input("Contoh: 23", "", InputType.TYPE_CLASS_NUMBER)
         box.addView(etQty)
 
-        box.addView(label("Harga Satuan Potongan Piutang (Rp)"))
+        box.addView(label("Harga Satuan Potongan Utang (Rp)"))
         val initialItem = repo.items.getOrNull(spItem.selectedItemPosition) ?: repo.items.first()
         val etPrice = input("Harga satuan", initialItem.defaultPrice.toString(), InputType.TYPE_CLASS_NUMBER)
         box.addView(etPrice)
 
-        box.addView(label("Dampak Stok & Potongan Piutang"))
-        val tvPreview = sunkenReadout("Stok Gudang +0 | Potong Piutang: Rp 0", "#DC2626")
+        box.addView(label("Dampak Stok & Potongan Utang"))
+        val tvPreview = sunkenReadout("Stok Gudang +0 | Potong Utang: Rp 0", "#DC2626")
         box.addView(tvPreview)
 
         box.addView(label("Alasan / Keterangan Retur"))
@@ -573,7 +569,7 @@ class StockerDialogs(
         fun updatePreview() {
             val qty = etQty.text.toString().toIntOrNull() ?: 0
             val price = etPrice.text.toString().toLongOrNull() ?: 0L
-            tvPreview.text = "Stok Gudang +$qty  |  Potong Piutang: Rp ${numFmt.format(qty * price)}"
+            tvPreview.text = "Stok Gudang +$qty  |  Potong Utang: Rp ${numFmt.format(qty * price)}"
         }
 
         updatePreview()
@@ -593,7 +589,7 @@ class StockerDialogs(
 
         showOtomaxDialog(
             title = "Catat Retur Barang",
-            bannerHint = "- Barang retur otomatis dikembalikan ke stok fisik gudang.\n- Nilai retur otomatis memotong sisa tagihan piutang reseller/pelanggan.",
+            bannerHint = "- Barang retur otomatis dikembalikan ke stok gudang.\n- Nilai retur otomatis memotong sisa utang reseller/pelanggan.",
             bodyContent = box,
             primaryBtnText = "Simpan",
             onPrimaryClick = {
@@ -620,7 +616,7 @@ class StockerDialogs(
                     )
                     repo.save()
                     onDataChanged()
-                    Toast.makeText(context, "Retur tersimpan & piutang terpotong", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Retur tersimpan & utang terpotong", Toast.LENGTH_SHORT).show()
                     true
                 }
             }
@@ -643,7 +639,7 @@ class StockerDialogs(
 
         box.addView(label("Pilih Produk"))
         val itemIdx = repo.items.indexOfFirst { it.id == preselectedItemId }.coerceAtLeast(0)
-        val spItem = styledSpinner(repo.items.map { "${it.name} (${it.code})" }, itemIdx)
+        val spItem = styledSpinner(repo.items.map { "${it.code} - ${it.name}" }, itemIdx)
         box.addView(spItem)
 
         val tvPackLabel = label("Jumlah Kemasan")
@@ -779,7 +775,7 @@ class StockerDialogs(
 
     private fun pickItemToEdit() {
         if (repo.items.isEmpty()) return
-        val names = repo.items.map { "${it.name} (${it.code}) - Rp ${numFmt.format(it.defaultPrice)}" }.toTypedArray()
+        val names = repo.items.map { "${it.code} - ${it.name} (Rp ${numFmt.format(it.defaultPrice)})" }.toTypedArray()
         AlertDialog.Builder(context)
             .setTitle("Pilih Produk")
             .setItems(names) { _, idx -> showAddOrEditItemDialog(repo.items[idx]) }
@@ -790,7 +786,7 @@ class StockerDialogs(
         val box = createFormBody()
 
         box.addView(label("Kode Produk"))
-        val etCode = input("BRG-02", existing?.code ?: "BRG-0${repo.items.size + 1}")
+        val etCode = input("BRG-02", existing?.code ?: String.format(Locale.US, "BRG-%02d", repo.items.size + 1))
         box.addView(etCode)
 
         box.addView(label("Nama Produk (Bebas)"))
@@ -819,7 +815,7 @@ class StockerDialogs(
 
         showOtomaxDialog(
             title = if (existing == null) "Tambah Produk Baru" else "Edit Produk",
-            bannerHint = "- Atur nama produk, satuan dasar, konversi kemasan (lusin/dus), serta harga default.",
+            bannerHint = "- Atur kode, nama produk, satuan dasar, konversi kemasan (lusin/dus), serta harga default.",
             bodyContent = box,
             primaryBtnText = "Simpan",
             onPrimaryClick = {
@@ -864,7 +860,7 @@ class StockerDialogs(
 
     private fun pickPartyToEdit() {
         if (repo.parties.isEmpty()) return
-        val names = repo.parties.map { "${it.name} [${it.type.name}]" }.toTypedArray()
+        val names = repo.parties.map { "${it.code} - ${it.name} [${it.type.name}]" }.toTypedArray()
         AlertDialog.Builder(context)
             .setTitle("Pilih Reseller / Pelanggan")
             .setItems(names) { _, idx -> showAddOrEditPartyDialog(repo.parties[idx]) }
@@ -873,6 +869,10 @@ class StockerDialogs(
 
     fun showAddOrEditPartyDialog(existing: PartyAccount?) {
         val box = createFormBody()
+
+        box.addView(label("ID Reseller (Otomatis Berurutan / Bisa Isi Manual)"))
+        val etCode = input("Contoh: RS-02 atau BEP5411", existing?.code ?: repo.nextPartyCode())
+        box.addView(etCode)
 
         box.addView(label("Nama Reseller / Sales / Pelanggan"))
         val etName = input("Contoh: ADI CTRS / TOKO PAS", existing?.name ?: "")
@@ -895,7 +895,7 @@ class StockerDialogs(
 
         showOtomaxDialog(
             title = if (existing == null) "Tambah Reseller / Pelanggan" else "Edit Reseller / Pelanggan",
-            bannerHint = "- Daftarkan nama reseller, sales, atau toko pelanggan untuk pencatatan ambil barang, setoran, dan retur.",
+            bannerHint = "- ID Reseller terisi otomatis berurutan, namun dapat diubah manual sesuai kebutuhan.",
             bodyContent = box,
             primaryBtnText = "Simpan",
             onPrimaryClick = {
@@ -904,9 +904,11 @@ class StockerDialogs(
                     Toast.makeText(context, "Nama wajib diisi", Toast.LENGTH_SHORT).show()
                     false
                 } else {
+                    val codeVal = etCode.text.toString().trim().ifBlank { repo.nextPartyCode() }
                     val type = if (spType.selectedItemPosition == 1) PartyType.NON_SALES else PartyType.SALES
                     val pObj = PartyAccount(
                         id = existing?.id ?: repo.newId("PTY"),
+                        code = codeVal,
                         name = name,
                         type = type,
                         phone = etPhone.text.toString().trim(),
@@ -1008,7 +1010,7 @@ class StockerDialogs(
                 {
                     AlertDialog.Builder(context)
                         .setTitle("Konfirmasi Hapus")
-                        .setMessage("Hapus catatan ini? Stok dan piutang akan otomatis dihitung ulang.")
+                        .setMessage("Hapus catatan ini? Stok dan utang akan otomatis dihitung ulang.")
                         .setPositiveButton("Ya, Hapus") { _, _ ->
                             onDelete()
                             repo.save()
