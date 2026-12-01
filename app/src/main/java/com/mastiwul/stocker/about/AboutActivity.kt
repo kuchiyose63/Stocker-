@@ -18,10 +18,19 @@ class AboutActivity : AppCompatActivity() {
         binding.tvAppName.text = "Stocker"
         binding.tvOwner.text = "Developer / Owner: MasTiwul"
         binding.tvVersion.text = "Versi: ${BuildConfig.VERSION_NAME} (Build #${BuildConfig.VERSION_CODE})"
-        binding.tvChangelog.text = """
-            • Struktur file terpisah + workflow build.yml ringkas
-            • Model data generik (barang apa saja, satuan fleksibel, Sales & Non-Sales) + hitung balance & retur potong piutang
-            • Icon vektor Stocker + login PIN lokal admin + halaman Info (Owner: MasTiwul)
-        """.trimIndent()
+        binding.tvChangelog.text = loadLatestThreeLogs()
+    }
+
+    private fun loadLatestThreeLogs(): String {
+        return try {
+            val raw = assets.open("CHANGELOG.md").bufferedReader().use { it.readText() }.trim()
+            if (raw.isBlank()) return "Belum ada catatan pembaruan."
+            val sections = raw.split(Regex("(?=^##\\s+)", RegexOption.MULTILINE))
+                .map { it.trim() }
+                .filter { it.startsWith("## ") }
+            if (sections.isEmpty()) raw else sections.take(3).joinToString("\n\n")
+        } catch (_: Exception) {
+            "File CHANGELOG.md belum tersedia."
+        }
     }
 }
