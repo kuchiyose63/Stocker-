@@ -1,15 +1,18 @@
 package com.mastiwul.stocker
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.PopupMenu
 import android.widget.TextView
-import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -18,6 +21,8 @@ import com.mastiwul.stocker.auth.PinLoginActivity
 import com.mastiwul.stocker.data.StockerRepository
 import com.mastiwul.stocker.databinding.ActivityMainBinding
 import com.mastiwul.stocker.model.PartyType
+import com.mastiwul.stocker.ui.StockerDialogs
+import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -26,6 +31,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var repo: StockerRepository
     private lateinit var adapter: LedgerRowAdapter
+    private lateinit var dialogs: StockerDialogs
 
     private enum class ViewTab {
         REKAP_PIHAK,
@@ -36,15 +42,49 @@ class MainActivity : AppCompatActivity() {
     private var currentTab = ViewTab.REKAP_PIHAK
     private val rupiahFmt = NumberFormat.getNumberInstance(Locale("id", "ID"))
 
+    private var pendingPrefix = "doc"
+    private var pendingCameraUri: Uri? = null
+    private var onPhotoResultCallback: ((String) -> Unit)? = null
+
+    private val pickGalleryLauncher =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) {
+                val saved = repo.savePhotoFromUri(uri, pendingPrefix)
+                onPhotoResultCallback?.invoke(saved)
+            }
+        }
+
+    private val takeCameraLauncher =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+            val uri = pendingCameraUri
+            if (success && uri != null) {
+                val saved = repo.savePhotoFromUri(uri, pendingPrefix)
+                onPhotoResultCallback?.invoke(saved)
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         repo = StockerRepository(this)
+        dialogs = StockerDialogs(
+            context = this,
+            repo = repo,
+            requestPhotoCapture = { prefix, onSaved ->
+                launchPhotoChooser(prefix, onSaved)
+            },
+            onDataChanged = {
+                refreshDashboard()
+            }
+        )
+
         binding.tvHeaderStatus.text = "v${BuildConfig.VERSION_NAME} • Offline Ready"
 
-        adapter = LedgerRowAdapter(emptyList())
+        adapter = LedgerRowAdapter(emptyList()) { row ->
+            row.onClick?.invoke()
+        }
         val layoutManager = LinearLayoutManager(this)
         binding.rvLedger.layoutManager = layoutManager
         binding.rvLedger.adapter = adapter
@@ -93,17 +133,38 @@ class MainActivity : AppCompatActivity() {
             popup.menu.add(0, 13, 3, "Tambah Stok Masuk Gudang")
             popup.menu.add(0, 14, 4, "Kelola Master Barang & Pihak")
             popup.setOnMenuItemClickListener { item ->
-                Toast.makeText(
-                    this,
-                    "Form '${item.title}' akan diaktifkan pada tahap berikutnya",
-                    Toast.LENGTH_SHORT
-                ).show()
+                when (item.itemId) {
+                    10 -> dialogs.showPickupDialog()
+                    11 -> dialogs.showDepositDialog()
+                    12 -> dialogs.showReturnDialog()
+                    13 -> dialogs.showStockInDialog()
+                    14 -> dialogs.showMasterManagerDialog()
+                }
                 true
             }
             popup.show()
         }
 
         refreshDashboard()
+    }
+
+    private fun launchPhotoChooser(prefix: String, onSaved: (String) -> Unit) {
+        pendingPrefix = prefix
+        onPhotoResultCallback = onSaved
+        val choices = arrayOf("Ambil Foto Kamera", "Pilih dari Galeri")
+        AlertDialog.Builder(this)
+            .setTitle("Lampiran Foto Dokumentasi")
+            .setItems(choices) { _, which ->
+                if (which == 0) {
+                    val tempFile = File(cacheDir, "cam_${System.currentTimeMillis()}.jpg")
+                    val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", tempFile)
+                    pendingCameraUri = uri
+                    takeCameraLauncher.launch(uri)
+                } else {
+                    pickGalleryLauncher.launch("image/*")
+                }
+            }
+            .show()
     }
 
     private fun refreshDashboard() {
@@ -123,13 +184,32 @@ class MainActivity : AppCompatActivity() {
                 val tag = if (ps.party.type == PartyType.SALES) "SALES" else "NON-SALES"
                 LedgerRow(
                     title = "${ps.party.name}  [$tag]",
-                    subtitle = "Ambil: ${ps.totalPickedUnits} • Setor: ${rupiahFmt.format(ps.totalDepositedUnits)} • Retur: ${ps.totalReturnedUnits}",
+                    subtitle = "Ambil: ${ps.totalPickedUnits} • Setor: ${String.format(Locale.US, "%.1f", ps.totalDepositedUnits)} • Retur: ${ps.totalReturnedUnits} • Sisa Unit: ${String.format(Locale.US, "%.1f", ps.remainingUnitsHeld)}",
                     rightMain = "Piutang: Rp ${rupiahFmt.format(ps.remainingDebt)}",
                     rightBadge = ps.statusLabel,
                     badgeColor = when (ps.statusLabel) {
                         "LUNAS" -> Color.parseColor("#16A34A")
                         "BELUM LUNAS" -> Color.parseColor("#D97706")
                         else -> Color.parseColor("#64748B")
+                    },
+                    onClick = {
+                        dialogs.showDetailAndPhotoDialog(
+                            title = ps.party.name,
+                            detailText = """
+                                Kategori: $tag
+                                Total Ambil: ${rupiahFmt.format(ps.totalPickedUnits)} unit
+                                Total Setor (Setara): ${String.format(Locale.US, "%.2f", ps.totalDepositedUnits)} unit
+                                Total Retur: ${rupiahFmt.format(ps.totalReturnedUnits)} unit
+                                Sisa Barang Dipegang: ${String.format(Locale.US, "%.2f", ps.remainingUnitsHeld)} unit
+                                
+                                Tagihan Kotor: Rp ${rupiahFmt.format(ps.grossBill)}
+                                Potongan Retur: -Rp ${rupiahFmt.format(ps.returnDeduction)}
+                                Tagihan Bersih: Rp ${rupiahFmt.format(ps.netBill)}
+                                Total Setoran Masuk: Rp ${rupiahFmt.format(ps.totalDeposit)}
+                                Sisa Piutang: Rp ${rupiahFmt.format(ps.remainingDebt)} (${ps.statusLabel})
+                            """.trimIndent(),
+                            photoPath = ""
+                        )
                     }
                 )
             }
@@ -137,10 +217,27 @@ class MainActivity : AppCompatActivity() {
                 val alert = isum.warehouseStock <= isum.item.minStockAlert
                 LedgerRow(
                     title = "${isum.item.name} (${isum.item.code})",
-                    subtitle = "Satuan: ${isum.item.baseUnit} (${isum.item.packUnit} = ${isum.item.unitsPerPack} ${isum.item.baseUnit}) • Keluar: ${isum.totalPickedUp} • Retur: ${isum.totalReturned}",
+                    subtitle = "1 ${isum.item.packUnit} = ${isum.item.unitsPerPack} ${isum.item.baseUnit} • Harga: Rp ${rupiahFmt.format(isum.item.defaultPrice)} • Di Luar: ${isum.distributedStock}",
                     rightMain = "Stok: ${rupiahFmt.format(isum.warehouseStock)} ${isum.item.baseUnit}",
                     rightBadge = if (alert) "STOK RENDAH" else "AMAN",
-                    badgeColor = if (alert) Color.parseColor("#DC2626") else Color.parseColor("#16A34A")
+                    badgeColor = if (alert) Color.parseColor("#DC2626") else Color.parseColor("#16A34A"),
+                    onClick = {
+                        dialogs.showDetailAndPhotoDialog(
+                            title = "${isum.item.name} (${isum.item.code})",
+                            detailText = """
+                                Satuan Dasar: ${isum.item.baseUnit}
+                                Satuan Kemasan: 1 ${isum.item.packUnit} = ${isum.item.unitsPerPack} ${isum.item.baseUnit}
+                                Harga Default: Rp ${rupiahFmt.format(isum.item.defaultPrice)}
+                                
+                                Total Masuk Gudang: ${rupiahFmt.format(isum.totalStockIn)} ${isum.item.baseUnit}
+                                Total Diambil Pihak: ${rupiahFmt.format(isum.totalPickedUp)} ${isum.item.baseUnit}
+                                Total Retur Masuk: ${rupiahFmt.format(isum.totalReturned)} ${isum.item.baseUnit}
+                                Sisa Fisik di Gudang: ${rupiahFmt.format(isum.warehouseStock)} ${isum.item.baseUnit}
+                                Estimasi Nilai Stok Gudang: Rp ${rupiahFmt.format(isum.warehouseValue)}
+                            """.trimIndent(),
+                            photoPath = ""
+                        )
+                    }
                 )
             }
             ViewTab.HISTORI_ALL -> {
@@ -148,50 +245,86 @@ class MainActivity : AppCompatActivity() {
                 repo.pickups.reversed().forEach { pk ->
                     val pName = repo.parties.find { it.id == pk.partyId }?.name ?: pk.partyId
                     val iName = repo.items.find { it.id == pk.itemId }?.name ?: pk.itemId
+                    val photoTag = if (pk.photoPath.isNotBlank()) " [FOTO]" else ""
                     list.add(
                         LedgerRow(
-                            title = "[AMBIL] ${pk.date} • $pName",
+                            title = "[AMBIL] ${pk.date} • $pName$photoTag",
                             subtitle = "$iName (${pk.qtyBase} unit @ Rp ${rupiahFmt.format(pk.unitPrice)})",
                             rightMain = "Rp ${rupiahFmt.format(pk.totalBill)}",
                             rightBadge = "TAGIHAN",
-                            badgeColor = Color.parseColor("#1565C0")
+                            badgeColor = Color.parseColor("#1565C0"),
+                            onClick = {
+                                dialogs.showDetailAndPhotoDialog(
+                                    title = "Detail Pengambilan",
+                                    detailText = "Tanggal: ${pk.date}\nPihak: $pName\nBarang: $iName\nJumlah: ${pk.qtyBase} unit\nHarga Satuan: Rp ${rupiahFmt.format(pk.unitPrice)}\nTotal Tagihan: Rp ${rupiahFmt.format(pk.totalBill)}\nCatatan: ${pk.note.ifBlank { "-" }}",
+                                    photoPath = pk.photoPath,
+                                    onDelete = { repo.pickups.removeAll { it.id == pk.id } }
+                                )
+                            }
                         )
                     )
                 }
                 repo.deposits.reversed().forEach { dp ->
                     val pName = repo.parties.find { it.id == dp.partyId }?.name ?: dp.partyId
+                    val photoTag = if (dp.photoPath.isNotBlank()) " [FOTO]" else ""
                     list.add(
                         LedgerRow(
-                            title = "[SETOR] ${dp.date} • $pName",
+                            title = "[SETOR] ${dp.date} • $pName$photoTag",
                             subtitle = dp.note.ifBlank { "Setoran uang masuk" },
                             rightMain = "Rp ${rupiahFmt.format(dp.amount)}",
                             rightBadge = "MASUK",
-                            badgeColor = Color.parseColor("#16A34A")
+                            badgeColor = Color.parseColor("#16A34A"),
+                            onClick = {
+                                dialogs.showDetailAndPhotoDialog(
+                                    title = "Detail Setoran",
+                                    detailText = "Tanggal: ${dp.date}\nPihak: $pName\nNominal: Rp ${rupiahFmt.format(dp.amount)}\nSetara: ${String.format(Locale.US, "%.2f", dp.equivalentBaseUnits)} unit\nCatatan: ${dp.note.ifBlank { "-" }}",
+                                    photoPath = dp.photoPath,
+                                    onDelete = { repo.deposits.removeAll { it.id == dp.id } }
+                                )
+                            }
                         )
                     )
                 }
                 repo.returns.reversed().forEach { rt ->
                     val pName = repo.parties.find { it.id == rt.partyId }?.name ?: rt.partyId
                     val iName = repo.items.find { it.id == rt.itemId }?.name ?: rt.itemId
+                    val photoTag = if (rt.photoPath.isNotBlank()) " [FOTO]" else ""
                     list.add(
                         LedgerRow(
-                            title = "[RETUR] ${rt.date} • $pName",
+                            title = "[RETUR] ${rt.date} • $pName$photoTag",
                             subtitle = "$iName (${rt.qtyBase} unit kembali ke gudang)",
                             rightMain = "-Rp ${rupiahFmt.format(rt.totalDeduction)}",
                             rightBadge = "POTONG",
-                            badgeColor = Color.parseColor("#DC2626")
+                            badgeColor = Color.parseColor("#DC2626"),
+                            onClick = {
+                                dialogs.showDetailAndPhotoDialog(
+                                    title = "Detail Retur Barang",
+                                    detailText = "Tanggal: ${rt.date}\nPihak: $pName\nBarang: $iName\nJumlah Retur: ${rt.qtyBase} unit\nPotongan Piutang: Rp ${rupiahFmt.format(rt.totalDeduction)}\nCatatan: ${rt.note.ifBlank { "-" }}",
+                                    photoPath = rt.photoPath,
+                                    onDelete = { repo.returns.removeAll { it.id == rt.id } }
+                                )
+                            }
                         )
                     )
                 }
                 repo.stockIns.reversed().forEach { st ->
                     val iName = repo.items.find { it.id == st.itemId }?.name ?: st.itemId
+                    val photoTag = if (st.photoPath.isNotBlank()) " [FOTO]" else ""
                     list.add(
                         LedgerRow(
-                            title = "[MASUK GUDANG] ${st.date} • $iName",
+                            title = "[MASUK GUDANG] ${st.date} • $iName$photoTag",
                             subtitle = st.note.ifBlank { "Penambahan stok gudang" },
                             rightMain = "+${rupiahFmt.format(st.qtyBase)}",
                             rightBadge = "STOK+",
-                            badgeColor = Color.parseColor("#0D47A1")
+                            badgeColor = Color.parseColor("#0D47A1"),
+                            onClick = {
+                                dialogs.showDetailAndPhotoDialog(
+                                    title = "Detail Stok Masuk Gudang",
+                                    detailText = "Tanggal: ${st.date}\nBarang: $iName\nJumlah Masuk: ${st.qtyBase} unit\nCatatan: ${st.note.ifBlank { "-" }}",
+                                    photoPath = st.photoPath,
+                                    onDelete = { repo.stockIns.removeAll { it.id == st.id } }
+                                )
+                            }
                         )
                     )
                 }
@@ -218,10 +351,14 @@ class MainActivity : AppCompatActivity() {
         val subtitle: String,
         val rightMain: String,
         val rightBadge: String,
-        val badgeColor: Int
+        val badgeColor: Int,
+        val onClick: (() -> Unit)? = null
     )
 
-    private class LedgerRowAdapter(private var rows: List<LedgerRow>) : RecyclerView.Adapter<LedgerRowAdapter.VH>() {
+    private class LedgerRowAdapter(
+        private var rows: List<LedgerRow>,
+        private val onRowClick: (LedgerRow) -> Unit
+    ) : RecyclerView.Adapter<LedgerRowAdapter.VH>() {
 
         class VH(itemView: View) : RecyclerView.ViewHolder(itemView) {
             val tvTitle: TextView = itemView.findViewById(android.R.id.text1)
@@ -251,6 +388,8 @@ class MainActivity : AppCompatActivity() {
             holder.tvSubtitle.text = r.subtitle
             holder.tvSubtitle.setTextColor(r.badgeColor)
             holder.tvSubtitle.textSize = 11.5f
+
+            holder.itemView.setOnClickListener { onRowClick(r) }
         }
     }
 }
