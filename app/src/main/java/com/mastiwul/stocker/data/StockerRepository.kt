@@ -13,10 +13,14 @@ import com.mastiwul.stocker.model.PickupEntry
 import com.mastiwul.stocker.model.ReturnEntry
 import com.mastiwul.stocker.model.StockInEntry
 import com.mastiwul.stocker.model.StockItem
+import com.mastiwul.stocker.model.TransactionLedgerRow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Locale
 import java.util.UUID
 
 class StockerRepository(private val context: Context) {
@@ -24,6 +28,7 @@ class StockerRepository(private val context: Context) {
     private val dbFile = File(context.filesDir, "stocker_db_v1.json")
     private val photoDir = File(context.filesDir, "photos").apply { if (!exists()) mkdirs() }
     private val authPrefs = context.getSharedPreferences("stocker_auth", Context.MODE_PRIVATE)
+    private val numFmt = NumberFormat.getNumberInstance(Locale("id", "ID"))
 
     val items = mutableListOf<StockItem>()
     val parties = mutableListOf<PartyAccount>()
@@ -43,6 +48,15 @@ class StockerRepository(private val context: Context) {
     }
 
     fun newId(prefix: String): String = "${prefix}_${UUID.randomUUID().toString().take(8)}"
+
+    fun nextPartyCode(): String {
+        var maxNum = 0
+        for (p in parties) {
+            val digits = Regex("(\\d+)").findAll(p.code).lastOrNull()?.value?.toIntOrNull() ?: 0
+            if (digits > maxNum) maxNum = digits
+        }
+        return String.format(Locale.US, "RS-%02d", maxNum + 1)
+    }
 
     fun savePhotoFromUri(uri: Uri, prefix: String): String {
         return try {
@@ -101,7 +115,7 @@ class StockerRepository(private val context: Context) {
                 items.add(
                     StockItem(
                         id = o.getString("id"),
-                        code = o.optString("code", ""),
+                        code = o.optString("code", "BRG-0${i + 1}"),
                         name = o.getString("name"),
                         baseUnit = o.optString("baseUnit", "pcs"),
                         packUnit = o.optString("packUnit", "lusin"),
@@ -116,9 +130,12 @@ class StockerRepository(private val context: Context) {
             for (i in 0 until partyArr.length()) {
                 val o = partyArr.getJSONObject(i)
                 val typeStr = o.optString("type", PartyType.SALES.name)
+                val savedCode = o.optString("code", "").trim()
+                val resolvedCode = savedCode.ifBlank { String.format(Locale.US, "RS-%02d", i + 1) }
                 parties.add(
                     PartyAccount(
                         id = o.getString("id"),
+                        code = resolvedCode,
                         name = o.getString("name"),
                         type = runCatching { PartyType.valueOf(typeStr) }.getOrDefault(PartyType.SALES),
                         phone = o.optString("phone", ""),
@@ -224,6 +241,7 @@ class StockerRepository(private val context: Context) {
             partyArr.put(
                 JSONObject().apply {
                     put("id", p.id)
+                    put("code", p.code)
                     put("name", p.name)
                     put("type", p.type.name)
                     put("phone", p.phone)
@@ -321,6 +339,7 @@ class StockerRepository(private val context: Context) {
         parties.add(
             PartyAccount(
                 id = "PARTY_UMUM",
+                code = "RS-01",
                 name = "Pelanggan / Toko Umum",
                 type = PartyType.NON_SALES,
                 note = "Pengambil non-sales"
@@ -386,5 +405,190 @@ class StockerRepository(private val context: Context) {
                 statusLabel = status
             )
         }
+    }
+
+    private data class RawTx(
+        val sortTime: Long,
+        val orderIdx: Int,
+        val kind: String,
+        val entryId: String,
+        val date: String,
+        val partyId: String,
+        val itemId: String,
+        val stockDeltaCustomer: Double,
+        val debtDeltaCustomer: Long,
+        val paidAmount: Long,
+        val pcsDisplay: String,
+        val note: String,
+        val photoPath: String,
+        val unitPrice: Long,
+        val totalBillOrDeduct: Long
+    )
+
+    fun computeTransactionLedger(): List<TransactionLedgerRow> {
+        val dateFmt = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID"))
+        fun parseMillis(d: String): Long = runCatching { dateFmt.parse(d)?.time ?: 0L }.getOrDefault(0L)
+
+        val rawList = mutableListOf<RawTx>()
+        var seq = 0
+
+        for (pk in pickups) {
+            rawList.add(
+                RawTx(
+                    sortTime = parseMillis(pk.date),
+                    orderIdx = seq++,
+                    kind = "AMBIL",
+                    entryId = pk.id,
+                    date = pk.date,
+                    partyId = pk.partyId,
+                    itemId = pk.itemId,
+                    stockDeltaCustomer = pk.qtyBase.toDouble(),
+                    debtDeltaCustomer = pk.totalBill,
+                    paidAmount = 0L,
+                    pcsDisplay = "+${numFmt.format(pk.qtyBase)}",
+                    note = pk.note,
+                    photoPath = pk.photoPath,
+                    unitPrice = pk.unitPrice,
+                    totalBillOrDeduct = pk.totalBill
+                )
+            )
+        }
+
+        for (dp in deposits) {
+            rawList.add(
+                RawTx(
+                    sortTime = parseMillis(dp.date),
+                    orderIdx = seq++,
+                    kind = "SETOR",
+                    entryId = dp.id,
+                    date = dp.date,
+                    partyId = dp.partyId,
+                    itemId = dp.itemId,
+                    stockDeltaCustomer = -dp.equivalentBaseUnits,
+                    debtDeltaCustomer = -dp.amount,
+                    paidAmount = dp.amount,
+                    pcsDisplay = if (dp.equivalentBaseUnits > 0.0) "-${String.format(Locale.US, "%.1f", dp.equivalentBaseUnits)}" else "0",
+                    note = dp.note,
+                    photoPath = dp.photoPath,
+                    unitPrice = 0L,
+                    totalBillOrDeduct = dp.amount
+                )
+            )
+        }
+
+        for (rt in returns) {
+            rawList.add(
+                RawTx(
+                    sortTime = parseMillis(rt.date),
+                    orderIdx = seq++,
+                    kind = "RETUR",
+                    entryId = rt.id,
+                    date = rt.date,
+                    partyId = rt.partyId,
+                    itemId = rt.itemId,
+                    stockDeltaCustomer = -rt.qtyBase.toDouble(),
+                    debtDeltaCustomer = -rt.totalDeduction,
+                    paidAmount = 0L,
+                    pcsDisplay = "-${numFmt.format(rt.qtyBase)}",
+                    note = rt.note,
+                    photoPath = rt.photoPath,
+                    unitPrice = rt.unitPrice,
+                    totalBillOrDeduct = rt.totalDeduction
+                )
+            )
+        }
+
+        for (st in stockIns) {
+            rawList.add(
+                RawTx(
+                    sortTime = parseMillis(st.date),
+                    orderIdx = seq++,
+                    kind = "MASUK",
+                    entryId = st.id,
+                    date = st.date,
+                    partyId = "",
+                    itemId = st.itemId,
+                    stockDeltaCustomer = 0.0,
+                    debtDeltaCustomer = 0L,
+                    paidAmount = 0L,
+                    pcsDisplay = "+${numFmt.format(st.qtyBase)}",
+                    note = st.note,
+                    photoPath = st.photoPath,
+                    unitPrice = 0L,
+                    totalBillOrDeduct = 0L
+                )
+            )
+        }
+
+        val sortedAsc = rawList.sortedWith(compareBy<RawTx> { it.sortTime }.thenBy { it.orderIdx })
+        val runningStockByParty = mutableMapOf<String, Double>()
+        val runningDebtByParty = mutableMapOf<String, Long>()
+
+        val resultAsc = sortedAsc.map { tx ->
+            val item = items.find { it.id == tx.itemId }
+            val iCode = item?.code ?: "-"
+            val iName = item?.name ?: if (tx.kind == "SETOR") "Setoran Tunai/TF" else "-"
+
+            if (tx.partyId.isBlank()) {
+                TransactionLedgerRow(
+                    entryId = tx.entryId,
+                    kind = tx.kind,
+                    date = tx.date,
+                    partyCode = "GUDANG",
+                    partyName = "Stok Masuk Gudang",
+                    itemCode = iCode,
+                    itemName = iName,
+                    pcsText = tx.pcsDisplay,
+                    paidAmount = 0L,
+                    remainingCustomerStockText = "-",
+                    remainingCustomerDebt = 0L,
+                    isCustomerTx = false,
+                    detailTitle = "Detail Stok Masuk Gudang",
+                    detailText = "Tanggal: ${tx.date}\nProduk: $iCode - $iName\nJumlah Masuk: ${tx.pcsDisplay} unit\nCatatan: ${tx.note.ifBlank { "-" }}",
+                    photoPath = tx.photoPath
+                )
+            } else {
+                val party = parties.find { it.id == tx.partyId }
+                val pCode = party?.code ?: "-"
+                val pName = party?.name ?: tx.partyId
+
+                val nextStock = (runningStockByParty[tx.partyId] ?: 0.0) + tx.stockDeltaCustomer
+                val nextDebt = (runningDebtByParty[tx.partyId] ?: 0L) + tx.debtDeltaCustomer
+                runningStockByParty[tx.partyId] = nextStock
+                runningDebtByParty[tx.partyId] = nextDebt
+
+                val stockStr = if (nextStock % 1.0 == 0.0) {
+                    numFmt.format(nextStock.toLong())
+                } else {
+                    String.format(Locale.US, "%.1f", nextStock)
+                }
+
+                val (title, detail) = when (tx.kind) {
+                    "AMBIL" -> "Detail Pengambilan" to "Tanggal: ${tx.date}\nReseller: $pCode - $pName\nProduk: $iCode - $iName\nJumlah Ambil: ${tx.pcsDisplay} unit\nHarga Satuan: Rp ${numFmt.format(tx.unitPrice)}\nTotal Tagihan: Rp ${numFmt.format(tx.totalBillOrDeduct)}\nSisa Stok Pelanggan: $stockStr\nSisa Utang Pelanggan: Rp ${numFmt.format(nextDebt)}\nCatatan: ${tx.note.ifBlank { "-" }}"
+                    "SETOR" -> "Detail Setoran" to "Tanggal: ${tx.date}\nReseller: $pCode - $pName\nNominal Bayar: Rp ${numFmt.format(tx.paidAmount)}\nSetara Unit: ${tx.pcsDisplay}\nSisa Stok Pelanggan: $stockStr\nSisa Utang Pelanggan: Rp ${numFmt.format(nextDebt)}\nCatatan: ${tx.note.ifBlank { "-" }}"
+                    else -> "Detail Retur Barang" to "Tanggal: ${tx.date}\nReseller: $pCode - $pName\nProduk: $iCode - $iName\nJumlah Retur: ${tx.pcsDisplay} unit\nPotongan Utang: Rp ${numFmt.format(tx.totalBillOrDeduct)}\nSisa Stok Pelanggan: $stockStr\nSisa Utang Pelanggan: Rp ${numFmt.format(nextDebt)}\nCatatan: ${tx.note.ifBlank { "-" }}"
+                }
+
+                TransactionLedgerRow(
+                    entryId = tx.entryId,
+                    kind = tx.kind,
+                    date = tx.date,
+                    partyCode = pCode,
+                    partyName = pName,
+                    itemCode = iCode,
+                    itemName = iName,
+                    pcsText = tx.pcsDisplay,
+                    paidAmount = tx.paidAmount,
+                    remainingCustomerStockText = stockStr,
+                    remainingCustomerDebt = nextDebt,
+                    isCustomerTx = true,
+                    detailTitle = title,
+                    detailText = detail,
+                    photoPath = tx.photoPath
+                )
+            }
+        }
+
+        return resultAsc.reversed()
     }
 }
