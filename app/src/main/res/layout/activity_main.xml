@@ -190,6 +190,23 @@
             android:textColor="#0F172A"
             android:textSize="12.5sp" />
 
+        <EditText
+            android:id="@+id/etFilterNote"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_otomax_input"
+            android:hint="Filter Catatan..."
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:maxLines="1"
+            android:paddingLeft="10dp"
+            android:paddingRight="10dp"
+            android:textColor="#0F172A"
+            android:textSize="12.5sp"
+            android:visibility="gone" />
+
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnClearFilter"
             android:layout_width="34dp"
@@ -266,12 +283,12 @@
             android:layout_weight="1"
             android:background="@drawable/bg_otomax_input"
             android:paddingLeft="10dp"
-            android:paddingTop="7dp"
+            android:paddingTop="6dp"
             android:paddingRight="10dp"
-            android:paddingBottom="7dp"
+            android:paddingBottom="6dp"
             android:text="Jumlah data: 0"
             android:textColor="#0F172A"
-            android:textSize="11.5sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <androidx.appcompat.widget.AppCompatButton
