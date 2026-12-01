@@ -25,6 +25,25 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Ensure persistent signing keystore
+        run: |
+          if [ ! -f app/stocker.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore app/stocker.keystore \
+              -storepass stocker123 \
+              -alias stocker \
+              -keypass stocker123 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=MasTiwul, OU=Stocker, O=MasTiwul, L=Tangerang, S=Banten, C=ID"
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add app/stocker.keystore
+            git commit -m "chore: add persistent signing keystore [skip ci]"
+            git push
+          fi
+
       - name: Inject CI versionCode & versionName
         run: |
           RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
