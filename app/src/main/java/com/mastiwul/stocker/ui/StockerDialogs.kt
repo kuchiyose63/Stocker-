@@ -5,13 +5,15 @@ import android.app.DatePickerDialog
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -19,6 +21,9 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.widget.AppCompatButton
+import androidx.core.content.ContextCompat
+import com.mastiwul.stocker.R
 import com.mastiwul.stocker.data.StockerRepository
 import com.mastiwul.stocker.model.DepositEntry
 import com.mastiwul.stocker.model.PartyAccount
@@ -45,21 +50,17 @@ class StockerDialogs(
     private fun todayText(): String =
         SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")).format(Date())
 
-    private fun createContainer(): Pair<ScrollView, LinearLayout> {
-        val scroll = ScrollView(context)
-        val box = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(44, 28, 44, 16)
-        }
-        scroll.addView(box)
-        return scroll to box
+    private fun createFormBody(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(24, 14, 24, 16)
     }
 
     private fun label(text: String): TextView = TextView(context).apply {
         this.text = text
         textSize = 12f
-        setTextColor(Color.parseColor("#334155"))
-        setPadding(0, 14, 0, 4)
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(Color.parseColor("#1E293B"))
+        setPadding(0, 14, 0, 5)
     }
 
     private fun input(hint: String, prefill: String = "", inputType: Int = InputType.TYPE_CLASS_TEXT): EditText =
@@ -67,8 +68,180 @@ class StockerDialogs(
             this.hint = hint
             setText(prefill)
             this.inputType = inputType
-            textSize = 14f
+            textSize = 13.5f
+            setTextColor(Color.parseColor("#0F172A"))
+            background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_input)
+            setPadding(24, 18, 24, 18)
         }
+
+    private fun styledSpinner(items: List<String>, selectedIndex: Int = 0): Spinner =
+        Spinner(context).apply {
+            adapter = ArrayAdapter(
+                context,
+                android.R.layout.simple_spinner_dropdown_item,
+                items
+            )
+            background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_input)
+            setPadding(12, 8, 12, 8)
+            if (selectedIndex in items.indices) setSelection(selectedIndex)
+        }
+
+    private fun raisedButton(text: String, primary: Boolean = false): AppCompatButton =
+        AppCompatButton(context).apply {
+            this.text = text
+            isAllCaps = false
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(if (primary) Color.WHITE else Color.parseColor("#0F172A"))
+            background = ContextCompat.getDrawable(
+                context,
+                if (primary) R.drawable.bg_otomax_button_primary else R.drawable.bg_otomax_button
+            )
+            setPadding(28, 14, 28, 14)
+            minHeight = 0
+            minimumHeight = 0
+        }
+
+    private fun sunkenReadout(initialText: String, textColorHex: String = "#0D47A1"): TextView =
+        TextView(context).apply {
+            text = initialText
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(textColorHex))
+            background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_input)
+            setPadding(24, 18, 24, 18)
+        }
+
+    private fun showOtomaxDialog(
+        title: String,
+        bannerHint: String,
+        bodyContent: LinearLayout,
+        primaryBtnText: String? = "Simpan",
+        onPrimaryClick: (() -> Boolean)? = null,
+        neutralBtnText: String? = null,
+        onNeutralClick: (() -> Unit)? = null
+    ) {
+        val windowRoot = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_window)
+        }
+
+        // Bilah judul ala OtomaX dengan tombol [X] timbul
+        val titleBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#DCE4F0"))
+            setPadding(24, 14, 16, 14)
+        }
+        val tvTitle = TextView(context).apply {
+            text = "$title - Stocker"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnCloseX = raisedButton("✕", primary = false).apply {
+            setPadding(20, 6, 20, 6)
+            textSize = 12f
+        }
+        titleBar.addView(tvTitle)
+        titleBar.addView(btnCloseX)
+        windowRoot.addView(titleBar)
+
+        val dividerTop = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 3)
+            setBackgroundColor(Color.parseColor("#94A3B8"))
+        }
+        windowRoot.addView(dividerTop)
+
+        // Banner kuning pucat petunjuk seperti di OtomaX
+        if (bannerHint.isNotBlank()) {
+            val tvBanner = TextView(context).apply {
+                text = bannerHint
+                textSize = 11.5f
+                setTextColor(Color.parseColor("#334155"))
+                background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_info_banner)
+                setPadding(20, 14, 20, 14)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(20, 16, 20, 4)
+                }
+            }
+            windowRoot.addView(tvBanner)
+        }
+
+        // Konten form yang bisa digulir
+        val scroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        scroll.addView(bodyContent)
+        windowRoot.addView(scroll)
+
+        // Panel tombol bawah timbul 3D bevel
+        val dividerBottom = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 3)
+            setBackgroundColor(Color.parseColor("#CBD5E1"))
+        }
+        windowRoot.addView(dividerBottom)
+
+        val footerBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(20, 14, 20, 16)
+        }
+
+        val dialog = AlertDialog.Builder(context)
+            .setView(windowRoot)
+            .create()
+
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        btnCloseX.setOnClickListener { dialog.dismiss() }
+
+        if (neutralBtnText != null && onNeutralClick != null) {
+            val btnNeutral = raisedButton(neutralBtnText, primary = false).apply {
+                setTextColor(Color.parseColor("#DC2626"))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = 14 }
+                setOnClickListener {
+                    dialog.dismiss()
+                    onNeutralClick()
+                }
+            }
+            footerBar.addView(btnNeutral)
+        }
+
+        val btnCancel = raisedButton(if (onPrimaryClick == null) "Tutup" else "Batal", primary = false).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = if (onPrimaryClick != null) 14 else 0 }
+            setOnClickListener { dialog.dismiss() }
+        }
+        footerBar.addView(btnCancel)
+
+        if (primaryBtnText != null && onPrimaryClick != null) {
+            val btnSave = raisedButton(primaryBtnText, primary = true).apply {
+                setOnClickListener {
+                    if (onPrimaryClick()) {
+                        dialog.dismiss()
+                    }
+                }
+            }
+            footerBar.addView(btnSave)
+        }
+
+        windowRoot.addView(footerBar)
+        dialog.show()
+    }
 
     private fun attachDatePicker(etDate: EditText) {
         val cal = Calendar.getInstance()
@@ -97,25 +270,30 @@ class StockerDialogs(
         onPathChanged: (String) -> Unit
     ) {
         box.addView(label("Foto Dokumentasi (Opsional)"))
-        val tvStatus = TextView(context).apply {
-            text = "Belum ada foto dilampirkan"
-            textSize = 12f
-            setTextColor(Color.parseColor("#64748B"))
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        val btnAttach = Button(context).apply {
-            text = "Lampirkan Foto (Kamera / Galeri)"
+        val tvStatus = TextView(context).apply {
+            text = "Belum ada foto"
+            textSize = 12f
+            setTextColor(Color.parseColor("#475569"))
+            setPadding(16, 0, 0, 0)
+        }
+        val btnAttach = raisedButton("Lampirkan Foto", primary = false).apply {
             setOnClickListener {
                 requestPhotoCapture(prefix) { savedPath ->
                     if (savedPath.isNotBlank()) {
                         onPathChanged(savedPath)
-                        tvStatus.text = "Foto terlampir ✓"
+                        tvStatus.text = "Terlampir ✓"
                         tvStatus.setTextColor(Color.parseColor("#16A34A"))
                     }
                 }
             }
         }
-        box.addView(btnAttach)
-        box.addView(tvStatus)
+        row.addView(btnAttach)
+        row.addView(tvStatus)
+        box.addView(row)
     }
 
     fun showPickupDialog(preselectedPartyId: String? = null, preselectedItemId: String? = null) {
@@ -124,7 +302,7 @@ class StockerDialogs(
             return
         }
 
-        val (scroll, box) = createContainer()
+        val box = createFormBody()
         var photoPath = ""
 
         box.addView(label("Tanggal Pengambilan (Ketuk untuk Kalender)"))
@@ -133,28 +311,20 @@ class StockerDialogs(
         box.addView(etDate)
 
         box.addView(label("Reseller / Pelanggan"))
-        val spParty = Spinner(context).apply {
-            adapter = ArrayAdapter(
-                context,
-                android.R.layout.simple_spinner_dropdown_item,
-                repo.parties.map { "${it.name} [${if (it.type == PartyType.SALES) "SALES" else "NON-SALES"}]" }
-            )
-            val idx = repo.parties.indexOfFirst { it.id == preselectedPartyId }
-            if (idx >= 0) setSelection(idx)
-        }
+        val partyIdx = repo.parties.indexOfFirst { it.id == preselectedPartyId }.coerceAtLeast(0)
+        val spParty = styledSpinner(
+            repo.parties.map { "${it.name} [${if (it.type == PartyType.SALES) "SALES" else "NON-SALES"}]" },
+            partyIdx
+        )
         box.addView(spParty)
 
         box.addView(label("Pilih Produk"))
         val itemBalances = repo.computeItemBalances()
-        val spItem = Spinner(context).apply {
-            adapter = ArrayAdapter(
-                context,
-                android.R.layout.simple_spinner_dropdown_item,
-                itemBalances.map { "${it.item.name} (Gudang: ${numFmt.format(it.warehouseStock)} ${it.item.baseUnit})" }
-            )
-            val idx = repo.items.indexOfFirst { it.id == preselectedItemId }
-            if (idx >= 0) setSelection(idx)
-        }
+        val itemIdx = repo.items.indexOfFirst { it.id == preselectedItemId }.coerceAtLeast(0)
+        val spItem = styledSpinner(
+            itemBalances.map { "${it.item.name} (Gudang: ${numFmt.format(it.warehouseStock)} ${it.item.baseUnit})" },
+            itemIdx
+        )
         box.addView(spItem)
 
         val tvPackLabel = label("Jumlah Kemasan (Lusin / Box)")
@@ -172,11 +342,8 @@ class StockerDialogs(
         val etPrice = input("Harga satuan", initialItem.defaultPrice.toString(), InputType.TYPE_CLASS_NUMBER)
         box.addView(etPrice)
 
-        val tvPreview = TextView(context).apply {
-            textSize = 13f
-            setTextColor(Color.parseColor("#0D47A1"))
-            setPadding(0, 14, 0, 6)
-        }
+        box.addView(label("Ringkasan Tagihan Otomatis"))
+        val tvPreview = sunkenReadout("Total Ambil: 0 • Tagihan: Rp 0")
         box.addView(tvPreview)
 
         box.addView(label("Catatan (Opsional)"))
@@ -194,7 +361,7 @@ class StockerDialogs(
             val totalUnits = (qPack * item.unitsPerPack) + qBase
             val price = etPrice.text.toString().toLongOrNull() ?: 0L
             val totalBill = totalUnits * price
-            tvPreview.text = "Total Ambil: ${numFmt.format(totalUnits)} ${item.baseUnit} • Tagihan: Rp ${numFmt.format(totalBill)}"
+            tvPreview.text = "Total Ambil: ${numFmt.format(totalUnits)} ${item.baseUnit}  |  Rp ${numFmt.format(totalBill)}"
         }
 
         updatePreview()
@@ -213,10 +380,12 @@ class StockerDialogs(
         etBase.addTextChangedListener(watcher)
         etPrice.addTextChangedListener(watcher)
 
-        AlertDialog.Builder(context)
-            .setTitle("Catat Pengambilan Barang")
-            .setView(scroll)
-            .setPositiveButton("Simpan") { _, _ ->
+        showOtomaxDialog(
+            title = "Catat Pengambilan Barang",
+            bannerHint = "- Gunakan form ini untuk mencatat barang keluar dari gudang ke reseller/pelanggan.\n- Stok gudang berkurang otomatis dan tagihan piutang tercatat.",
+            bodyContent = box,
+            primaryBtnText = "Simpan",
+            onPrimaryClick = {
                 val party = repo.parties[spParty.selectedItemPosition]
                 val item = repo.items[spItem.selectedItemPosition]
                 val qPack = etPack.text.toString().toIntOrNull() ?: 0
@@ -226,29 +395,29 @@ class StockerDialogs(
 
                 if (totalUnits <= 0) {
                     Toast.makeText(context, "Jumlah pengambilan harus lebih dari 0", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-
-                repo.pickups.add(
-                    PickupEntry(
-                        id = repo.newId("PK"),
-                        date = etDate.text.toString().trim().ifBlank { todayText() },
-                        partyId = party.id,
-                        itemId = item.id,
-                        qtyPack = qPack,
-                        qtyBase = totalUnits,
-                        unitPrice = price,
-                        totalBill = totalUnits * price,
-                        note = etNote.text.toString().trim(),
-                        photoPath = photoPath
+                    false
+                } else {
+                    repo.pickups.add(
+                        PickupEntry(
+                            id = repo.newId("PK"),
+                            date = etDate.text.toString().trim().ifBlank { todayText() },
+                            partyId = party.id,
+                            itemId = item.id,
+                            qtyPack = qPack,
+                            qtyBase = totalUnits,
+                            unitPrice = price,
+                            totalBill = totalUnits * price,
+                            note = etNote.text.toString().trim(),
+                            photoPath = photoPath
+                        )
                     )
-                )
-                repo.save()
-                onDataChanged()
-                Toast.makeText(context, "Pengambilan tersimpan", Toast.LENGTH_SHORT).show()
+                    repo.save()
+                    onDataChanged()
+                    Toast.makeText(context, "Pengambilan tersimpan", Toast.LENGTH_SHORT).show()
+                    true
+                }
             }
-            .setNegativeButton("Batal", null)
-            .show()
+        )
     }
 
     fun showDepositDialog(preselectedPartyId: String? = null) {
@@ -257,7 +426,7 @@ class StockerDialogs(
             return
         }
 
-        val (scroll, box) = createContainer()
+        val box = createFormBody()
         var photoPath = ""
         val partySummaries = repo.computePartyBalances()
 
@@ -267,45 +436,41 @@ class StockerDialogs(
         box.addView(etDate)
 
         box.addView(label("Reseller / Pelanggan Penyetor"))
-        val spParty = Spinner(context).apply {
-            adapter = ArrayAdapter(
-                context,
-                android.R.layout.simple_spinner_dropdown_item,
-                partySummaries.map { "${it.party.name} (Piutang: Rp ${numFmt.format(it.remainingDebt)})" }
-            )
-            val idx = repo.parties.indexOfFirst { it.id == preselectedPartyId }
-            if (idx >= 0) setSelection(idx)
-        }
+        val partyIdx = repo.parties.indexOfFirst { it.id == preselectedPartyId }.coerceAtLeast(0)
+        val spParty = styledSpinner(
+            partySummaries.map { "${it.party.name} (Piutang: Rp ${numFmt.format(it.remainingDebt)})" },
+            partyIdx
+        )
         box.addView(spParty)
 
         box.addView(label("Produk Patokan Konversi Unit (Opsional)"))
-        val spItem = Spinner(context).apply {
-            adapter = ArrayAdapter(
-                context,
-                android.R.layout.simple_spinner_dropdown_item,
-                repo.items.map { "${it.name} (@ Rp ${numFmt.format(it.defaultPrice)})" }
-            )
-        }
+        val spItem = styledSpinner(
+            repo.items.map { "${it.name} (@ Rp ${numFmt.format(it.defaultPrice)})" }
+        )
         box.addView(spItem)
 
         box.addView(label("Nominal Setoran (Rp)"))
-        val etAmount = input("Contoh: 204000", "", InputType.TYPE_CLASS_NUMBER)
-        box.addView(etAmount)
-
-        val btnFillFull = Button(context).apply {
-            text = "Isi Sesuai Sisa Piutang"
+        val amountRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val etAmount = input("Contoh: 204000", "", InputType.TYPE_CLASS_NUMBER).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 12
+            }
+        }
+        val btnFillFull = raisedButton("Isi Lunas", primary = false).apply {
             setOnClickListener {
                 val debt = partySummaries.getOrNull(spParty.selectedItemPosition)?.remainingDebt ?: 0L
                 if (debt > 0) etAmount.setText(debt.toString())
             }
         }
-        box.addView(btnFillFull)
+        amountRow.addView(etAmount)
+        amountRow.addView(btnFillFull)
+        box.addView(amountRow)
 
-        val tvEquiv = TextView(context).apply {
-            textSize = 13f
-            setTextColor(Color.parseColor("#16A34A"))
-            setPadding(0, 10, 0, 6)
-        }
+        box.addView(label("Konversi Setara Unit"))
+        val tvEquiv = sunkenReadout("Setara: 0.00 unit", "#16A34A")
         box.addView(tvEquiv)
 
         box.addView(label("Keterangan / Bukti Transfer (Opsional)"))
@@ -327,37 +492,39 @@ class StockerDialogs(
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        AlertDialog.Builder(context)
-            .setTitle("Catat Setoran / Pembayaran")
-            .setView(scroll)
-            .setPositiveButton("Simpan") { _, _ ->
+        showOtomaxDialog(
+            title = "Catat Setoran / Pembayaran",
+            bannerHint = "- Gunakan form ini untuk mencatat uang setoran masuk dari reseller/pelanggan.\n- Ketuk tombol 'Isi Lunas' untuk mengisi otomatis sesuai sisa piutang.",
+            bodyContent = box,
+            primaryBtnText = "Simpan",
+            onPrimaryClick = {
                 val party = repo.parties[spParty.selectedItemPosition]
                 val item = repo.items.getOrNull(spItem.selectedItemPosition)
                 val amt = etAmount.text.toString().toLongOrNull() ?: 0L
                 if (amt <= 0L) {
                     Toast.makeText(context, "Nominal setoran harus lebih dari 0", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                val eq = if (item != null && item.defaultPrice > 0L) amt.toDouble() / item.defaultPrice else 0.0
-
-                repo.deposits.add(
-                    DepositEntry(
-                        id = repo.newId("DP"),
-                        date = etDate.text.toString().trim().ifBlank { todayText() },
-                        partyId = party.id,
-                        itemId = item?.id ?: "",
-                        amount = amt,
-                        equivalentBaseUnits = eq,
-                        note = etNote.text.toString().trim(),
-                        photoPath = photoPath
+                    false
+                } else {
+                    val eq = if (item != null && item.defaultPrice > 0L) amt.toDouble() / item.defaultPrice else 0.0
+                    repo.deposits.add(
+                        DepositEntry(
+                            id = repo.newId("DP"),
+                            date = etDate.text.toString().trim().ifBlank { todayText() },
+                            partyId = party.id,
+                            itemId = item?.id ?: "",
+                            amount = amt,
+                            equivalentBaseUnits = eq,
+                            note = etNote.text.toString().trim(),
+                            photoPath = photoPath
+                        )
                     )
-                )
-                repo.save()
-                onDataChanged()
-                Toast.makeText(context, "Setoran tersimpan", Toast.LENGTH_SHORT).show()
+                    repo.save()
+                    onDataChanged()
+                    Toast.makeText(context, "Setoran tersimpan", Toast.LENGTH_SHORT).show()
+                    true
+                }
             }
-            .setNegativeButton("Batal", null)
-            .show()
+        )
     }
 
     fun showReturnDialog(preselectedPartyId: String? = null, preselectedItemId: String? = null) {
@@ -366,7 +533,7 @@ class StockerDialogs(
             return
         }
 
-        val (scroll, box) = createContainer()
+        val box = createFormBody()
         var photoPath = ""
 
         box.addView(label("Tanggal Retur (Ketuk untuk Kalender)"))
@@ -375,27 +542,13 @@ class StockerDialogs(
         box.addView(etDate)
 
         box.addView(label("Reseller / Pelanggan yang Meretur"))
-        val spParty = Spinner(context).apply {
-            adapter = ArrayAdapter(
-                context,
-                android.R.layout.simple_spinner_dropdown_item,
-                repo.parties.map { it.name }
-            )
-            val idx = repo.parties.indexOfFirst { it.id == preselectedPartyId }
-            if (idx >= 0) setSelection(idx)
-        }
+        val partyIdx = repo.parties.indexOfFirst { it.id == preselectedPartyId }.coerceAtLeast(0)
+        val spParty = styledSpinner(repo.parties.map { it.name }, partyIdx)
         box.addView(spParty)
 
         box.addView(label("Produk Diretur"))
-        val spItem = Spinner(context).apply {
-            adapter = ArrayAdapter(
-                context,
-                android.R.layout.simple_spinner_dropdown_item,
-                repo.items.map { "${it.name} (${it.baseUnit})" }
-            )
-            val idx = repo.items.indexOfFirst { it.id == preselectedItemId }
-            if (idx >= 0) setSelection(idx)
-        }
+        val itemIdx = repo.items.indexOfFirst { it.id == preselectedItemId }.coerceAtLeast(0)
+        val spItem = styledSpinner(repo.items.map { "${it.name} (${it.baseUnit})" }, itemIdx)
         box.addView(spItem)
 
         box.addView(label("Jumlah Retur (Satuan Dasar)"))
@@ -407,11 +560,8 @@ class StockerDialogs(
         val etPrice = input("Harga satuan", initialItem.defaultPrice.toString(), InputType.TYPE_CLASS_NUMBER)
         box.addView(etPrice)
 
-        val tvPreview = TextView(context).apply {
-            textSize = 13f
-            setTextColor(Color.parseColor("#DC2626"))
-            setPadding(0, 12, 0, 6)
-        }
+        box.addView(label("Dampak Stok & Potongan Piutang"))
+        val tvPreview = sunkenReadout("Stok Gudang +0 | Potong Piutang: Rp 0", "#DC2626")
         box.addView(tvPreview)
 
         box.addView(label("Alasan / Keterangan Retur"))
@@ -423,7 +573,7 @@ class StockerDialogs(
         fun updatePreview() {
             val qty = etQty.text.toString().toIntOrNull() ?: 0
             val price = etPrice.text.toString().toLongOrNull() ?: 0L
-            tvPreview.text = "Stok Gudang +$qty • Potongan Piutang: Rp ${numFmt.format(qty * price)}"
+            tvPreview.text = "Stok Gudang +$qty  |  Potong Piutang: Rp ${numFmt.format(qty * price)}"
         }
 
         updatePreview()
@@ -441,38 +591,40 @@ class StockerDialogs(
         etQty.addTextChangedListener(watcher)
         etPrice.addTextChangedListener(watcher)
 
-        AlertDialog.Builder(context)
-            .setTitle("Catat Retur Barang")
-            .setView(scroll)
-            .setPositiveButton("Simpan") { _, _ ->
+        showOtomaxDialog(
+            title = "Catat Retur Barang",
+            bannerHint = "- Barang retur otomatis dikembalikan ke stok fisik gudang.\n- Nilai retur otomatis memotong sisa tagihan piutang reseller/pelanggan.",
+            bodyContent = box,
+            primaryBtnText = "Simpan",
+            onPrimaryClick = {
                 val party = repo.parties[spParty.selectedItemPosition]
                 val item = repo.items[spItem.selectedItemPosition]
                 val qty = etQty.text.toString().toIntOrNull() ?: 0
                 val price = etPrice.text.toString().toLongOrNull() ?: 0L
                 if (qty <= 0) {
                     Toast.makeText(context, "Jumlah retur harus lebih dari 0", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-
-                repo.returns.add(
-                    ReturnEntry(
-                        id = repo.newId("RT"),
-                        date = etDate.text.toString().trim().ifBlank { todayText() },
-                        partyId = party.id,
-                        itemId = item.id,
-                        qtyBase = qty,
-                        unitPrice = price,
-                        totalDeduction = qty * price,
-                        note = etNote.text.toString().trim(),
-                        photoPath = photoPath
+                    false
+                } else {
+                    repo.returns.add(
+                        ReturnEntry(
+                            id = repo.newId("RT"),
+                            date = etDate.text.toString().trim().ifBlank { todayText() },
+                            partyId = party.id,
+                            itemId = item.id,
+                            qtyBase = qty,
+                            unitPrice = price,
+                            totalDeduction = qty * price,
+                            note = etNote.text.toString().trim(),
+                            photoPath = photoPath
+                        )
                     )
-                )
-                repo.save()
-                onDataChanged()
-                Toast.makeText(context, "Retur tersimpan & piutang terpotong", Toast.LENGTH_SHORT).show()
+                    repo.save()
+                    onDataChanged()
+                    Toast.makeText(context, "Retur tersimpan & piutang terpotong", Toast.LENGTH_SHORT).show()
+                    true
+                }
             }
-            .setNegativeButton("Batal", null)
-            .show()
+        )
     }
 
     fun showStockInDialog(preselectedItemId: String? = null) {
@@ -481,7 +633,7 @@ class StockerDialogs(
             return
         }
 
-        val (scroll, box) = createContainer()
+        val box = createFormBody()
         var photoPath = ""
 
         box.addView(label("Tanggal Masuk Gudang (Ketuk untuk Kalender)"))
@@ -490,15 +642,8 @@ class StockerDialogs(
         box.addView(etDate)
 
         box.addView(label("Pilih Produk"))
-        val spItem = Spinner(context).apply {
-            adapter = ArrayAdapter(
-                context,
-                android.R.layout.simple_spinner_dropdown_item,
-                repo.items.map { "${it.name} (${it.code})" }
-            )
-            val idx = repo.items.indexOfFirst { it.id == preselectedItemId }
-            if (idx >= 0) setSelection(idx)
-        }
+        val itemIdx = repo.items.indexOfFirst { it.id == preselectedItemId }.coerceAtLeast(0)
+        val spItem = styledSpinner(repo.items.map { "${it.name} (${it.code})" }, itemIdx)
         box.addView(spItem)
 
         val tvPackLabel = label("Jumlah Kemasan")
@@ -511,11 +656,8 @@ class StockerDialogs(
         val etBase = input("0", "", InputType.TYPE_CLASS_NUMBER)
         box.addView(etBase)
 
-        val tvTotal = TextView(context).apply {
-            textSize = 13f
-            setTextColor(Color.parseColor("#0D47A1"))
-            setPadding(0, 10, 0, 6)
-        }
+        box.addView(label("Total Penambahan Stok"))
+        val tvTotal = sunkenReadout("Total Masuk Gudang: 0")
         box.addView(tvTotal)
 
         box.addView(label("Keterangan"))
@@ -531,7 +673,7 @@ class StockerDialogs(
             val qPack = etPack.text.toString().toIntOrNull() ?: 0
             val qBase = etBase.text.toString().toIntOrNull() ?: 0
             val total = (qPack * item.unitsPerPack) + qBase
-            tvTotal.text = "Total Masuk Gudang: ${numFmt.format(total)} ${item.baseUnit}"
+            tvTotal.text = "Total Masuk Gudang: +${numFmt.format(total)} ${item.baseUnit}"
         }
 
         updateTotal()
@@ -544,58 +686,95 @@ class StockerDialogs(
         etPack.addTextChangedListener(watcher)
         etBase.addTextChangedListener(watcher)
 
-        AlertDialog.Builder(context)
-            .setTitle("Tambah Stok Masuk Gudang")
-            .setView(scroll)
-            .setPositiveButton("Simpan") { _, _ ->
+        showOtomaxDialog(
+            title = "Tambah Stok Masuk Gudang",
+            bannerHint = "- Gunakan halaman ini untuk menambah stok awal atau barang masuk supplier ke gudang.",
+            bodyContent = box,
+            primaryBtnText = "Simpan",
+            onPrimaryClick = {
                 val item = repo.items[spItem.selectedItemPosition]
                 val qPack = etPack.text.toString().toIntOrNull() ?: 0
                 val qBase = etBase.text.toString().toIntOrNull() ?: 0
                 val total = (qPack * item.unitsPerPack) + qBase
                 if (total <= 0) {
                     Toast.makeText(context, "Jumlah stok masuk harus lebih dari 0", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-
-                repo.stockIns.add(
-                    StockInEntry(
-                        id = repo.newId("IN"),
-                        date = etDate.text.toString().trim().ifBlank { todayText() },
-                        itemId = item.id,
-                        qtyBase = total,
-                        note = etNote.text.toString().trim(),
-                        photoPath = photoPath
+                    false
+                } else {
+                    repo.stockIns.add(
+                        StockInEntry(
+                            id = repo.newId("IN"),
+                            date = etDate.text.toString().trim().ifBlank { todayText() },
+                            itemId = item.id,
+                            qtyBase = total,
+                            note = etNote.text.toString().trim(),
+                            photoPath = photoPath
+                        )
                     )
-                )
-                repo.save()
-                onDataChanged()
-                Toast.makeText(context, "Stok gudang bertambah +$total", Toast.LENGTH_SHORT).show()
+                    repo.save()
+                    onDataChanged()
+                    Toast.makeText(context, "Stok gudang bertambah +$total", Toast.LENGTH_SHORT).show()
+                    true
+                }
             }
-            .setNegativeButton("Batal", null)
-            .show()
+        )
     }
 
     fun showMasterManagerDialog() {
-        val options = arrayOf(
-            "+ Tambah Produk Baru",
-            "Edit / Hapus Produk",
-            "+ Tambah Reseller / Pelanggan Baru",
-            "Edit / Hapus Reseller / Pelanggan",
-            "Ubah PIN Login Admin"
+        val box = createFormBody()
+        val menuItems = listOf(
+            "+ Tambah Produk Baru" to { showAddOrEditItemDialog(null) },
+            "Edit / Hapus Produk" to { pickItemToEdit() },
+            "+ Tambah Reseller / Pelanggan Baru" to { showAddOrEditPartyDialog(null) },
+            "Edit / Hapus Reseller / Pelanggan" to { pickPartyToEdit() },
+            "Ubah PIN Login Admin" to { showChangePinDialog() }
         )
-        AlertDialog.Builder(context)
-            .setTitle("Kelola Master & Pengaturan")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> showAddOrEditItemDialog(null)
-                    1 -> pickItemToEdit()
-                    2 -> showAddOrEditPartyDialog(null)
-                    3 -> pickPartyToEdit()
-                    4 -> showChangePinDialog()
+
+        val dialogHolder = arrayOfNulls<AlertDialog>(1)
+        val windowRoot = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_window)
+        }
+        val titleBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#DCE4F0"))
+            setPadding(24, 14, 16, 14)
+        }
+        val tvTitle = TextView(context).apply {
+            text = "Kelola Master & Pengaturan - Stocker"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnCloseX = raisedButton("✕", primary = false).apply {
+            setPadding(20, 6, 20, 6)
+            setOnClickListener { dialogHolder[0]?.dismiss() }
+        }
+        titleBar.addView(tvTitle)
+        titleBar.addView(btnCloseX)
+        windowRoot.addView(titleBar)
+
+        for ((labelTxt, action) in menuItems) {
+            val btn = raisedButton(labelTxt, primary = false).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, 12) }
+                setOnClickListener {
+                    dialogHolder[0]?.dismiss()
+                    action()
                 }
             }
-            .setNegativeButton("Tutup", null)
-            .show()
+            box.addView(btn)
+        }
+        windowRoot.addView(box)
+
+        val d = AlertDialog.Builder(context).setView(windowRoot).create()
+        d.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialogHolder[0] = d
+        d.show()
     }
 
     private fun pickItemToEdit() {
@@ -608,7 +787,7 @@ class StockerDialogs(
     }
 
     fun showAddOrEditItemDialog(existing: StockItem?) {
-        val (scroll, box) = createContainer()
+        val box = createFormBody()
 
         box.addView(label("Kode Produk"))
         val etCode = input("BRG-02", existing?.code ?: "BRG-0${repo.items.size + 1}")
@@ -638,46 +817,49 @@ class StockerDialogs(
         val etMin = input("12", (existing?.minStockAlert ?: 12).toString(), InputType.TYPE_CLASS_NUMBER)
         box.addView(etMin)
 
-        val builder = AlertDialog.Builder(context)
-            .setTitle(if (existing == null) "Tambah Produk Baru" else "Edit Produk")
-            .setView(scroll)
-            .setPositiveButton("Simpan") { _, _ ->
+        showOtomaxDialog(
+            title = if (existing == null) "Tambah Produk Baru" else "Edit Produk",
+            bannerHint = "- Atur nama produk, satuan dasar, konversi kemasan (lusin/dus), serta harga default.",
+            bodyContent = box,
+            primaryBtnText = "Simpan",
+            onPrimaryClick = {
                 val name = etName.text.toString().trim()
                 if (name.isBlank()) {
                     Toast.makeText(context, "Nama produk wajib diisi", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                val itemObj = StockItem(
-                    id = existing?.id ?: repo.newId("ITM"),
-                    code = etCode.text.toString().trim().ifBlank { "BRG" },
-                    name = name,
-                    baseUnit = etBaseUnit.text.toString().trim().ifBlank { "pcs" },
-                    packUnit = etPackUnit.text.toString().trim().ifBlank { "lusin" },
-                    unitsPerPack = (etPerPack.text.toString().toIntOrNull() ?: 1).coerceAtLeast(1),
-                    defaultPrice = etPrice.text.toString().toLongOrNull() ?: 0L,
-                    minStockAlert = etMin.text.toString().toIntOrNull() ?: 10
-                )
-                if (existing == null) {
-                    repo.items.add(itemObj)
+                    false
                 } else {
-                    val idx = repo.items.indexOfFirst { it.id == existing.id }
-                    if (idx >= 0) repo.items[idx] = itemObj
+                    val itemObj = StockItem(
+                        id = existing?.id ?: repo.newId("ITM"),
+                        code = etCode.text.toString().trim().ifBlank { "BRG" },
+                        name = name,
+                        baseUnit = etBaseUnit.text.toString().trim().ifBlank { "pcs" },
+                        packUnit = etPackUnit.text.toString().trim().ifBlank { "lusin" },
+                        unitsPerPack = (etPerPack.text.toString().toIntOrNull() ?: 1).coerceAtLeast(1),
+                        defaultPrice = etPrice.text.toString().toLongOrNull() ?: 0L,
+                        minStockAlert = etMin.text.toString().toIntOrNull() ?: 10
+                    )
+                    if (existing == null) {
+                        repo.items.add(itemObj)
+                    } else {
+                        val idx = repo.items.indexOfFirst { it.id == existing.id }
+                        if (idx >= 0) repo.items[idx] = itemObj
+                    }
+                    repo.save()
+                    onDataChanged()
+                    Toast.makeText(context, "Data produk tersimpan", Toast.LENGTH_SHORT).show()
+                    true
                 }
-                repo.save()
-                onDataChanged()
-                Toast.makeText(context, "Data produk tersimpan", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Batal", null)
-
-        if (existing != null) {
-            builder.setNeutralButton("Hapus") { _, _ ->
-                repo.items.removeAll { it.id == existing.id }
-                repo.save()
-                onDataChanged()
-                Toast.makeText(context, "Produk dihapus", Toast.LENGTH_SHORT).show()
-            }
-        }
-        builder.show()
+            },
+            neutralBtnText = if (existing != null) "Hapus" else null,
+            onNeutralClick = if (existing != null) {
+                {
+                    repo.items.removeAll { it.id == existing.id }
+                    repo.save()
+                    onDataChanged()
+                    Toast.makeText(context, "Produk dihapus", Toast.LENGTH_SHORT).show()
+                }
+            } else null
+        )
     }
 
     private fun pickPartyToEdit() {
@@ -690,21 +872,17 @@ class StockerDialogs(
     }
 
     fun showAddOrEditPartyDialog(existing: PartyAccount?) {
-        val (scroll, box) = createContainer()
+        val box = createFormBody()
 
         box.addView(label("Nama Reseller / Sales / Pelanggan"))
         val etName = input("Contoh: ADI CTRS / TOKO PAS", existing?.name ?: "")
         box.addView(etName)
 
         box.addView(label("Kategori"))
-        val spType = Spinner(context).apply {
-            adapter = ArrayAdapter(
-                context,
-                android.R.layout.simple_spinner_dropdown_item,
-                listOf("SALES / RESELLER", "NON_SALES (Toko / Pelanggan / Lainnya)")
-            )
-            setSelection(if (existing?.type == PartyType.NON_SALES) 1 else 0)
-        }
+        val spType = styledSpinner(
+            listOf("SALES / RESELLER", "NON_SALES (Toko / Pelanggan / Lainnya)"),
+            if (existing?.type == PartyType.NON_SALES) 1 else 0
+        )
         box.addView(spType)
 
         box.addView(label("No. HP / WA (Opsional)"))
@@ -715,66 +893,76 @@ class StockerDialogs(
         val etNote = input("Area / Keterangan", existing?.note ?: "")
         box.addView(etNote)
 
-        val builder = AlertDialog.Builder(context)
-            .setTitle(if (existing == null) "Tambah Reseller / Pelanggan" else "Edit Reseller / Pelanggan")
-            .setView(scroll)
-            .setPositiveButton("Simpan") { _, _ ->
+        showOtomaxDialog(
+            title = if (existing == null) "Tambah Reseller / Pelanggan" else "Edit Reseller / Pelanggan",
+            bannerHint = "- Daftarkan nama reseller, sales, atau toko pelanggan untuk pencatatan ambil barang, setoran, dan retur.",
+            bodyContent = box,
+            primaryBtnText = "Simpan",
+            onPrimaryClick = {
                 val name = etName.text.toString().trim()
                 if (name.isBlank()) {
                     Toast.makeText(context, "Nama wajib diisi", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                val type = if (spType.selectedItemPosition == 1) PartyType.NON_SALES else PartyType.SALES
-                val pObj = PartyAccount(
-                    id = existing?.id ?: repo.newId("PTY"),
-                    name = name,
-                    type = type,
-                    phone = etPhone.text.toString().trim(),
-                    note = etNote.text.toString().trim()
-                )
-                if (existing == null) {
-                    repo.parties.add(pObj)
+                    false
                 } else {
-                    val idx = repo.parties.indexOfFirst { it.id == existing.id }
-                    if (idx >= 0) repo.parties[idx] = pObj
+                    val type = if (spType.selectedItemPosition == 1) PartyType.NON_SALES else PartyType.SALES
+                    val pObj = PartyAccount(
+                        id = existing?.id ?: repo.newId("PTY"),
+                        name = name,
+                        type = type,
+                        phone = etPhone.text.toString().trim(),
+                        note = etNote.text.toString().trim()
+                    )
+                    if (existing == null) {
+                        repo.parties.add(pObj)
+                    } else {
+                        val idx = repo.parties.indexOfFirst { it.id == existing.id }
+                        if (idx >= 0) repo.parties[idx] = pObj
+                    }
+                    repo.save()
+                    onDataChanged()
+                    Toast.makeText(context, "Data reseller / pelanggan tersimpan", Toast.LENGTH_SHORT).show()
+                    true
                 }
-                repo.save()
-                onDataChanged()
-                Toast.makeText(context, "Data reseller / pelanggan tersimpan", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Batal", null)
-
-        if (existing != null) {
-            builder.setNeutralButton("Hapus") { _, _ ->
-                repo.parties.removeAll { it.id == existing.id }
-                repo.save()
-                onDataChanged()
-                Toast.makeText(context, "Data dihapus", Toast.LENGTH_SHORT).show()
-            }
-        }
-        builder.show()
+            },
+            neutralBtnText = if (existing != null) "Hapus" else null,
+            onNeutralClick = if (existing != null) {
+                {
+                    repo.parties.removeAll { it.id == existing.id }
+                    repo.save()
+                    onDataChanged()
+                    Toast.makeText(context, "Data dihapus", Toast.LENGTH_SHORT).show()
+                }
+            } else null
+        )
     }
 
     private fun showChangePinDialog() {
-        val (scroll, box) = createContainer()
+        val box = createFormBody()
         box.addView(label("PIN Admin Baru (4 - 8 angka)"))
-        val etNewPin = input("Masukkan PIN baru", "", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        val etNewPin = input(
+            "Masukkan PIN baru",
+            "",
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        )
         box.addView(etNewPin)
 
-        AlertDialog.Builder(context)
-            .setTitle("Ubah PIN Login Admin")
-            .setView(scroll)
-            .setPositiveButton("Simpan PIN") { _, _ ->
+        showOtomaxDialog(
+            title = "Ubah PIN Login Admin",
+            bannerHint = "- PIN digunakan untuk mengunci akses aplikasi pada layar awal.",
+            bodyContent = box,
+            primaryBtnText = "Simpan PIN",
+            onPrimaryClick = {
                 val pin = etNewPin.text.toString().trim()
                 if (pin.length < 4) {
                     Toast.makeText(context, "PIN minimal 4 angka", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
+                    false
+                } else {
+                    repo.setAdminPin(pin)
+                    Toast.makeText(context, "PIN admin berhasil diperbarui", Toast.LENGTH_SHORT).show()
+                    true
                 }
-                repo.setAdminPin(pin)
-                Toast.makeText(context, "PIN admin berhasil diperbarui", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Batal", null)
-            .show()
+        )
     }
 
     fun showDetailAndPhotoDialog(
@@ -783,11 +971,13 @@ class StockerDialogs(
         photoPath: String,
         onDelete: (() -> Unit)? = null
     ) {
-        val (scroll, box) = createContainer()
+        val box = createFormBody()
         val tv = TextView(context).apply {
             text = detailText
-            textSize = 13.5f
+            textSize = 13f
             setTextColor(Color.parseColor("#0F172A"))
+            background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_input)
+            setPadding(24, 20, 24, 20)
         }
         box.addView(tv)
 
@@ -800,32 +990,36 @@ class StockerDialogs(
                     setImageBitmap(bmp)
                     adjustViewBounds = true
                     maxHeight = 900
+                    background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_input)
+                    setPadding(8, 8, 8, 8)
                 }
                 box.addView(iv)
             }
         }
 
-        val builder = AlertDialog.Builder(context)
-            .setTitle(title)
-            .setView(scroll)
-            .setPositiveButton("Tutup", null)
-
-        if (onDelete != null) {
-            builder.setNeutralButton("Hapus Transaksi") { _, _ ->
-                AlertDialog.Builder(context)
-                    .setTitle("Konfirmasi Hapus")
-                    .setMessage("Hapus catatan ini? Stok dan piutang akan otomatis dihitung ulang.")
-                    .setPositiveButton("Ya, Hapus") { _, _ ->
-                        onDelete()
-                        repo.save()
-                        onDataChanged()
-                        Toast.makeText(context, "Transaksi dihapus", Toast.LENGTH_SHORT).show()
-                    }
-                    .setNegativeButton("Batal", null)
-                    .show()
-            }
-        }
-        builder.show()
+        showOtomaxDialog(
+            title = title,
+            bannerHint = "",
+            bodyContent = box,
+            primaryBtnText = null,
+            onPrimaryClick = null,
+            neutralBtnText = if (onDelete != null) "Hapus Transaksi" else null,
+            onNeutralClick = if (onDelete != null) {
+                {
+                    AlertDialog.Builder(context)
+                        .setTitle("Konfirmasi Hapus")
+                        .setMessage("Hapus catatan ini? Stok dan piutang akan otomatis dihitung ulang.")
+                        .setPositiveButton("Ya, Hapus") { _, _ ->
+                            onDelete()
+                            repo.save()
+                            onDataChanged()
+                            Toast.makeText(context, "Transaksi dihapus", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Batal", null)
+                        .show()
+                }
+            } else null
+        )
     }
 
     private class SimpleTextWatcher(private val onChanged: () -> Unit) : TextWatcher {
