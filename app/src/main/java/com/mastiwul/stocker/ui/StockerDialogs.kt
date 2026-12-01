@@ -1,6 +1,7 @@
 package com.mastiwul.stocker.ui
 
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -28,6 +29,7 @@ import com.mastiwul.stocker.model.StockInEntry
 import com.mastiwul.stocker.model.StockItem
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -68,6 +70,27 @@ class StockerDialogs(
             textSize = 14f
         }
 
+    private fun attachDatePicker(etDate: EditText) {
+        val cal = Calendar.getInstance()
+        val fmt = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID"))
+        etDate.setText(fmt.format(cal.time))
+        etDate.isFocusable = false
+        etDate.isClickable = true
+        etDate.setCompoundDrawablesWithIntrinsicBounds(0, 0, android.R.drawable.ic_menu_my_calendar, 0)
+        etDate.setOnClickListener {
+            DatePickerDialog(
+                context,
+                { _, year, month, dayOfMonth ->
+                    cal.set(year, month, dayOfMonth)
+                    etDate.setText(fmt.format(cal.time))
+                },
+                cal.get(Calendar.YEAR),
+                cal.get(Calendar.MONTH),
+                cal.get(Calendar.DAY_OF_MONTH)
+            ).show()
+        }
+    }
+
     private fun addPhotoSelector(
         box: LinearLayout,
         prefix: String,
@@ -95,30 +118,33 @@ class StockerDialogs(
         box.addView(tvStatus)
     }
 
-    fun showPickupDialog() {
+    fun showPickupDialog(preselectedPartyId: String? = null, preselectedItemId: String? = null) {
         if (repo.parties.isEmpty() || repo.items.isEmpty()) {
-            Toast.makeText(context, "Isi Master Barang & Pihak terlebih dahulu", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Isi Master Produk & Reseller terlebih dahulu", Toast.LENGTH_SHORT).show()
             return
         }
 
         val (scroll, box) = createContainer()
         var photoPath = ""
 
-        box.addView(label("Tanggal Pengambilan"))
-        val etDate = input("Tanggal", todayText())
+        box.addView(label("Tanggal Pengambilan (Ketuk untuk Kalender)"))
+        val etDate = input("Pilih tanggal")
+        attachDatePicker(etDate)
         box.addView(etDate)
 
-        box.addView(label("Pihak Pengambil (Sales / Non-Sales)"))
+        box.addView(label("Reseller / Pelanggan"))
         val spParty = Spinner(context).apply {
             adapter = ArrayAdapter(
                 context,
                 android.R.layout.simple_spinner_dropdown_item,
                 repo.parties.map { "${it.name} [${if (it.type == PartyType.SALES) "SALES" else "NON-SALES"}]" }
             )
+            val idx = repo.parties.indexOfFirst { it.id == preselectedPartyId }
+            if (idx >= 0) setSelection(idx)
         }
         box.addView(spParty)
 
-        box.addView(label("Pilih Barang"))
+        box.addView(label("Pilih Produk"))
         val itemBalances = repo.computeItemBalances()
         val spItem = Spinner(context).apply {
             adapter = ArrayAdapter(
@@ -126,6 +152,8 @@ class StockerDialogs(
                 android.R.layout.simple_spinner_dropdown_item,
                 itemBalances.map { "${it.item.name} (Gudang: ${numFmt.format(it.warehouseStock)} ${it.item.baseUnit})" }
             )
+            val idx = repo.items.indexOfFirst { it.id == preselectedItemId }
+            if (idx >= 0) setSelection(idx)
         }
         box.addView(spItem)
 
@@ -140,7 +168,8 @@ class StockerDialogs(
         box.addView(etBase)
 
         box.addView(label("Harga Satuan (Rp)"))
-        val etPrice = input("Harga satuan", "0", InputType.TYPE_CLASS_NUMBER)
+        val initialItem = repo.items.getOrNull(spItem.selectedItemPosition) ?: repo.items.first()
+        val etPrice = input("Harga satuan", initialItem.defaultPrice.toString(), InputType.TYPE_CLASS_NUMBER)
         box.addView(etPrice)
 
         val tvPreview = TextView(context).apply {
@@ -167,6 +196,8 @@ class StockerDialogs(
             val totalBill = totalUnits * price
             tvPreview.text = "Total Ambil: ${numFmt.format(totalUnits)} ${item.baseUnit} • Tagihan: Rp ${numFmt.format(totalBill)}"
         }
+
+        updatePreview()
 
         spItem.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
@@ -220,9 +251,9 @@ class StockerDialogs(
             .show()
     }
 
-    fun showDepositDialog() {
+    fun showDepositDialog(preselectedPartyId: String? = null) {
         if (repo.parties.isEmpty()) {
-            Toast.makeText(context, "Belum ada data pihak", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Belum ada data reseller / pelanggan", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -230,21 +261,24 @@ class StockerDialogs(
         var photoPath = ""
         val partySummaries = repo.computePartyBalances()
 
-        box.addView(label("Tanggal Setoran"))
-        val etDate = input("Tanggal", todayText())
+        box.addView(label("Tanggal Setoran (Ketuk untuk Kalender)"))
+        val etDate = input("Pilih tanggal")
+        attachDatePicker(etDate)
         box.addView(etDate)
 
-        box.addView(label("Pihak Penyetor"))
+        box.addView(label("Reseller / Pelanggan Penyetor"))
         val spParty = Spinner(context).apply {
             adapter = ArrayAdapter(
                 context,
                 android.R.layout.simple_spinner_dropdown_item,
                 partySummaries.map { "${it.party.name} (Piutang: Rp ${numFmt.format(it.remainingDebt)})" }
             )
+            val idx = repo.parties.indexOfFirst { it.id == preselectedPartyId }
+            if (idx >= 0) setSelection(idx)
         }
         box.addView(spParty)
 
-        box.addView(label("Barang Patokan Konversi Unit (Opsional)"))
+        box.addView(label("Produk Patokan Konversi Unit (Opsional)"))
         val spItem = Spinner(context).apply {
             adapter = ArrayAdapter(
                 context,
@@ -326,36 +360,41 @@ class StockerDialogs(
             .show()
     }
 
-    fun showReturnDialog() {
+    fun showReturnDialog(preselectedPartyId: String? = null, preselectedItemId: String? = null) {
         if (repo.parties.isEmpty() || repo.items.isEmpty()) {
-            Toast.makeText(context, "Master Barang & Pihak belum tersedia", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Master Produk & Reseller belum tersedia", Toast.LENGTH_SHORT).show()
             return
         }
 
         val (scroll, box) = createContainer()
         var photoPath = ""
 
-        box.addView(label("Tanggal Retur"))
-        val etDate = input("Tanggal", todayText())
+        box.addView(label("Tanggal Retur (Ketuk untuk Kalender)"))
+        val etDate = input("Pilih tanggal")
+        attachDatePicker(etDate)
         box.addView(etDate)
 
-        box.addView(label("Pihak yang Meretur"))
+        box.addView(label("Reseller / Pelanggan yang Meretur"))
         val spParty = Spinner(context).apply {
             adapter = ArrayAdapter(
                 context,
                 android.R.layout.simple_spinner_dropdown_item,
                 repo.parties.map { it.name }
             )
+            val idx = repo.parties.indexOfFirst { it.id == preselectedPartyId }
+            if (idx >= 0) setSelection(idx)
         }
         box.addView(spParty)
 
-        box.addView(label("Barang Diretur"))
+        box.addView(label("Produk Diretur"))
         val spItem = Spinner(context).apply {
             adapter = ArrayAdapter(
                 context,
                 android.R.layout.simple_spinner_dropdown_item,
                 repo.items.map { "${it.name} (${it.baseUnit})" }
             )
+            val idx = repo.items.indexOfFirst { it.id == preselectedItemId }
+            if (idx >= 0) setSelection(idx)
         }
         box.addView(spItem)
 
@@ -364,7 +403,8 @@ class StockerDialogs(
         box.addView(etQty)
 
         box.addView(label("Harga Satuan Potongan Piutang (Rp)"))
-        val etPrice = input("Harga satuan", "0", InputType.TYPE_CLASS_NUMBER)
+        val initialItem = repo.items.getOrNull(spItem.selectedItemPosition) ?: repo.items.first()
+        val etPrice = input("Harga satuan", initialItem.defaultPrice.toString(), InputType.TYPE_CLASS_NUMBER)
         box.addView(etPrice)
 
         val tvPreview = TextView(context).apply {
@@ -385,6 +425,8 @@ class StockerDialogs(
             val price = etPrice.text.toString().toLongOrNull() ?: 0L
             tvPreview.text = "Stok Gudang +$qty • Potongan Piutang: Rp ${numFmt.format(qty * price)}"
         }
+
+        updatePreview()
 
         spItem.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
@@ -433,26 +475,29 @@ class StockerDialogs(
             .show()
     }
 
-    fun showStockInDialog() {
+    fun showStockInDialog(preselectedItemId: String? = null) {
         if (repo.items.isEmpty()) {
-            Toast.makeText(context, "Tambahkan barang di Master terlebih dahulu", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Tambahkan produk terlebih dahulu", Toast.LENGTH_SHORT).show()
             return
         }
 
         val (scroll, box) = createContainer()
         var photoPath = ""
 
-        box.addView(label("Tanggal Masuk Gudang"))
-        val etDate = input("Tanggal", todayText())
+        box.addView(label("Tanggal Masuk Gudang (Ketuk untuk Kalender)"))
+        val etDate = input("Pilih tanggal")
+        attachDatePicker(etDate)
         box.addView(etDate)
 
-        box.addView(label("Pilih Barang"))
+        box.addView(label("Pilih Produk"))
         val spItem = Spinner(context).apply {
             adapter = ArrayAdapter(
                 context,
                 android.R.layout.simple_spinner_dropdown_item,
                 repo.items.map { "${it.name} (${it.code})" }
             )
+            val idx = repo.items.indexOfFirst { it.id == preselectedItemId }
+            if (idx >= 0) setSelection(idx)
         }
         box.addView(spItem)
 
@@ -488,6 +533,8 @@ class StockerDialogs(
             val total = (qPack * item.unitsPerPack) + qBase
             tvTotal.text = "Total Masuk Gudang: ${numFmt.format(total)} ${item.baseUnit}"
         }
+
+        updateTotal()
 
         spItem.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) = updateTotal()
@@ -530,10 +577,10 @@ class StockerDialogs(
 
     fun showMasterManagerDialog() {
         val options = arrayOf(
-            "+ Tambah Barang Baru",
-            "Edit / Hapus Barang",
-            "+ Tambah Pihak (Sales / Non-Sales)",
-            "Edit / Hapus Pihak",
+            "+ Tambah Produk Baru",
+            "Edit / Hapus Produk",
+            "+ Tambah Reseller / Pelanggan Baru",
+            "Edit / Hapus Reseller / Pelanggan",
             "Ubah PIN Login Admin"
         )
         AlertDialog.Builder(context)
@@ -555,19 +602,19 @@ class StockerDialogs(
         if (repo.items.isEmpty()) return
         val names = repo.items.map { "${it.name} (${it.code}) - Rp ${numFmt.format(it.defaultPrice)}" }.toTypedArray()
         AlertDialog.Builder(context)
-            .setTitle("Pilih Barang")
+            .setTitle("Pilih Produk")
             .setItems(names) { _, idx -> showAddOrEditItemDialog(repo.items[idx]) }
             .show()
     }
 
-    private fun showAddOrEditItemDialog(existing: StockItem?) {
+    fun showAddOrEditItemDialog(existing: StockItem?) {
         val (scroll, box) = createContainer()
 
-        box.addView(label("Kode Barang"))
+        box.addView(label("Kode Produk"))
         val etCode = input("BRG-02", existing?.code ?: "BRG-0${repo.items.size + 1}")
         box.addView(etCode)
 
-        box.addView(label("Nama Barang (Bebas)"))
+        box.addView(label("Nama Produk (Bebas)"))
         val etName = input("Contoh: Parfum / Sabun / Sembako", existing?.name ?: "")
         box.addView(etName)
 
@@ -592,12 +639,12 @@ class StockerDialogs(
         box.addView(etMin)
 
         val builder = AlertDialog.Builder(context)
-            .setTitle(if (existing == null) "Tambah Barang Baru" else "Edit Barang")
+            .setTitle(if (existing == null) "Tambah Produk Baru" else "Edit Produk")
             .setView(scroll)
             .setPositiveButton("Simpan") { _, _ ->
                 val name = etName.text.toString().trim()
                 if (name.isBlank()) {
-                    Toast.makeText(context, "Nama barang wajib diisi", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Nama produk wajib diisi", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
                 val itemObj = StockItem(
@@ -618,7 +665,7 @@ class StockerDialogs(
                 }
                 repo.save()
                 onDataChanged()
-                Toast.makeText(context, "Data barang tersimpan", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Data produk tersimpan", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Batal", null)
 
@@ -627,7 +674,7 @@ class StockerDialogs(
                 repo.items.removeAll { it.id == existing.id }
                 repo.save()
                 onDataChanged()
-                Toast.makeText(context, "Barang dihapus", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Produk dihapus", Toast.LENGTH_SHORT).show()
             }
         }
         builder.show()
@@ -637,24 +684,24 @@ class StockerDialogs(
         if (repo.parties.isEmpty()) return
         val names = repo.parties.map { "${it.name} [${it.type.name}]" }.toTypedArray()
         AlertDialog.Builder(context)
-            .setTitle("Pilih Pihak")
+            .setTitle("Pilih Reseller / Pelanggan")
             .setItems(names) { _, idx -> showAddOrEditPartyDialog(repo.parties[idx]) }
             .show()
     }
 
-    private fun showAddOrEditPartyDialog(existing: PartyAccount?) {
+    fun showAddOrEditPartyDialog(existing: PartyAccount?) {
         val (scroll, box) = createContainer()
 
-        box.addView(label("Nama Pihak / Sales / Toko"))
+        box.addView(label("Nama Reseller / Sales / Pelanggan"))
         val etName = input("Contoh: ADI CTRS / TOKO PAS", existing?.name ?: "")
         box.addView(etName)
 
-        box.addView(label("Kategori Pihak"))
+        box.addView(label("Kategori"))
         val spType = Spinner(context).apply {
             adapter = ArrayAdapter(
                 context,
                 android.R.layout.simple_spinner_dropdown_item,
-                listOf("SALES", "NON_SALES (Toko / Pelanggan / Lainnya)")
+                listOf("SALES / RESELLER", "NON_SALES (Toko / Pelanggan / Lainnya)")
             )
             setSelection(if (existing?.type == PartyType.NON_SALES) 1 else 0)
         }
@@ -669,7 +716,7 @@ class StockerDialogs(
         box.addView(etNote)
 
         val builder = AlertDialog.Builder(context)
-            .setTitle(if (existing == null) "Tambah Pihak Baru" else "Edit Pihak")
+            .setTitle(if (existing == null) "Tambah Reseller / Pelanggan" else "Edit Reseller / Pelanggan")
             .setView(scroll)
             .setPositiveButton("Simpan") { _, _ ->
                 val name = etName.text.toString().trim()
@@ -693,7 +740,7 @@ class StockerDialogs(
                 }
                 repo.save()
                 onDataChanged()
-                Toast.makeText(context, "Data pihak tersimpan", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Data reseller / pelanggan tersimpan", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Batal", null)
 
@@ -702,7 +749,7 @@ class StockerDialogs(
                 repo.parties.removeAll { it.id == existing.id }
                 repo.save()
                 onDataChanged()
-                Toast.makeText(context, "Pihak dihapus", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Data dihapus", Toast.LENGTH_SHORT).show()
             }
         }
         builder.show()
