@@ -10,6 +10,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.PopupMenu
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -25,6 +26,8 @@ import com.mastiwul.stocker.ui.OtomaxGridAdapter
 import com.mastiwul.stocker.ui.StockerDialogs
 import java.io.File
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -71,6 +74,43 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    private val exportExcelLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        ) { uri ->
+            if (uri != null) {
+                val ok = repo.exportToExcelUri(uri)
+                Toast.makeText(
+                    this,
+                    if (ok) "Ekspor Excel (.xlsx) berhasil disimpan" else "Gagal mengekspor Excel",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+    private val exportJsonLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.CreateDocument("application/json")
+        ) { uri ->
+            if (uri != null) {
+                val ok = repo.exportToJsonUri(uri)
+                Toast.makeText(
+                    this,
+                    if (ok) "Backup JSON berhasil disimpan" else "Gagal menyimpan Backup JSON",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+    private val importDocumentLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                val (ok, msg) = repo.importFromUri(uri)
+                if (ok) refreshDashboard()
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -82,6 +122,24 @@ class MainActivity : AppCompatActivity() {
             repo = repo,
             requestPhotoCapture = { prefix, onSaved ->
                 launchPhotoChooser(prefix, onSaved)
+            },
+            onExportExcelRequested = {
+                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                exportExcelLauncher.launch("Stocker_Laporan_$stamp.xlsx")
+            },
+            onExportJsonRequested = {
+                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                exportJsonLauncher.launch("Stocker_Backup_$stamp.json")
+            },
+            onImportFileRequested = {
+                importDocumentLauncher.launch(
+                    arrayOf(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/json",
+                        "application/octet-stream",
+                        "*/*"
+                    )
+                )
             },
             onDataChanged = {
                 refreshDashboard()
@@ -157,7 +215,9 @@ class MainActivity : AppCompatActivity() {
             popup.menu.add(0, 13, 3, "Tambah Stok Masuk Gudang")
             popup.menu.add(0, 14, 4, "+ Tambah Produk Baru")
             popup.menu.add(0, 15, 5, "+ Tambah Reseller / Pelanggan")
-            popup.menu.add(0, 16, 6, "Kelola Master & Ubah PIN")
+            popup.menu.add(0, 16, 6, "Ekspor / Impor Data (Excel & JSON)")
+            popup.menu.add(0, 17, 7, "Maintenance / Hapus Data")
+            popup.menu.add(0, 18, 8, "Kelola Master & Ubah PIN")
             popup.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     10 -> dialogs.showPickupDialog()
@@ -166,7 +226,9 @@ class MainActivity : AppCompatActivity() {
                     13 -> dialogs.showStockInDialog()
                     14 -> dialogs.showAddOrEditItemDialog(null)
                     15 -> dialogs.showAddOrEditPartyDialog(null)
-                    16 -> dialogs.showMasterManagerDialog()
+                    16 -> dialogs.showExportImportDialog()
+                    17 -> dialogs.showMaintenanceDialog()
+                    18 -> dialogs.showMasterManagerDialog()
                 }
                 true
             }
@@ -292,15 +354,7 @@ class MainActivity : AppCompatActivity() {
                             dialogs.showDetailAndPhotoDialog(
                                 title = tx.detailTitle,
                                 detailText = tx.detailText,
-                                photoPath = tx.photoPath,
-                                onDelete = {
-                                    when (tx.kind) {
-                                        "AMBIL" -> repo.pickups.removeAll { it.id == tx.entryId }
-                                        "SETOR" -> repo.deposits.removeAll { it.id == tx.entryId }
-                                        "RETUR" -> repo.returns.removeAll { it.id == tx.entryId }
-                                        "MASUK" -> repo.stockIns.removeAll { it.id == tx.entryId }
-                                    }
-                                }
+                                photoPath = tx.photoPath
                             )
                         }
                     )
@@ -479,7 +533,7 @@ class MainActivity : AppCompatActivity() {
                             popup.menu.add(0, 1, 0, "Catat Pengambilan (${ps.party.code})")
                             popup.menu.add(0, 2, 1, "Catat Setoran (${ps.party.code})")
                             popup.menu.add(0, 3, 2, "Catat Retur (${ps.party.code})")
-                            popup.menu.add(0, 4, 3, "Edit / Hapus Reseller")
+                            popup.menu.add(0, 4, 3, "Edit Reseller")
                             popup.setOnMenuItemClickListener { m ->
                                 when (m.itemId) {
                                     1 -> dialogs.showPickupDialog(preselectedPartyId = ps.party.id)
@@ -507,7 +561,7 @@ class MainActivity : AppCompatActivity() {
         popup.menu.add(0, 1, 0, "Tambah Stok Masuk ($itemName)")
         popup.menu.add(0, 2, 1, "Catat Pengambilan ($itemName)")
         popup.menu.add(0, 3, 2, "Catat Retur ($itemName)")
-        popup.menu.add(0, 4, 3, "Edit / Hapus Produk")
+        popup.menu.add(0, 4, 3, "Edit Produk")
         popup.setOnMenuItemClickListener { m ->
             when (m.itemId) {
                 1 -> dialogs.showStockInDialog(preselectedItemId = itemObj.id)
