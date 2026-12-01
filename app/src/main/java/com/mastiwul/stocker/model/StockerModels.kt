@@ -18,6 +18,7 @@ data class StockItem(
 
 data class PartyAccount(
     val id: String,
+    val code: String = "",
     val name: String,
     val type: PartyType = PartyType.SALES,
     val phone: String = "",
@@ -91,4 +92,22 @@ data class PartyBalanceSummary(
     val totalDeposit: Long,
     val remainingDebt: Long,
     val statusLabel: String
+)
+
+data class TransactionLedgerRow(
+    val entryId: String,
+    val kind: String,
+    val date: String,
+    val partyCode: String,
+    val partyName: String,
+    val itemCode: String,
+    val itemName: String,
+    val pcsText: String,
+    val paidAmount: Long,
+    val remainingCustomerStockText: String,
+    val remainingCustomerDebt: Long,
+    val isCustomerTx: Boolean,
+    val detailTitle: String,
+    val detailText: String,
+    val photoPath: String
 )
