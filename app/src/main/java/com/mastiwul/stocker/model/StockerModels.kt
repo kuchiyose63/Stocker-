@@ -29,7 +29,8 @@ data class StockInEntry(
     val date: String,
     val itemId: String,
     val qtyBase: Int,
-    val note: String = ""
+    val note: String = "",
+    val photoPath: String = ""
 )
 
 data class PickupEntry(
@@ -41,7 +42,8 @@ data class PickupEntry(
     val qtyBase: Int,
     val unitPrice: Long,
     val totalBill: Long,
-    val note: String = ""
+    val note: String = "",
+    val photoPath: String = ""
 )
 
 data class DepositEntry(
@@ -51,7 +53,8 @@ data class DepositEntry(
     val itemId: String = "",
     val amount: Long,
     val equivalentBaseUnits: Double = 0.0,
-    val note: String = ""
+    val note: String = "",
+    val photoPath: String = ""
 )
 
 data class ReturnEntry(
@@ -62,7 +65,8 @@ data class ReturnEntry(
     val qtyBase: Int,
     val unitPrice: Long,
     val totalDeduction: Long,
-    val note: String = ""
+    val note: String = "",
+    val photoPath: String = ""
 )
 
 data class ItemBalanceSummary(
