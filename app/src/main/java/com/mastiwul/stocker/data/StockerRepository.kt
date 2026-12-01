@@ -1,6 +1,9 @@
 package com.mastiwul.stocker.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import com.mastiwul.stocker.model.DepositEntry
 import com.mastiwul.stocker.model.ItemBalanceSummary
 import com.mastiwul.stocker.model.PartyAccount
@@ -13,11 +16,13 @@ import com.mastiwul.stocker.model.StockItem
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 
 class StockerRepository(private val context: Context) {
 
     private val dbFile = File(context.filesDir, "stocker_db_v1.json")
+    private val photoDir = File(context.filesDir, "photos").apply { if (!exists()) mkdirs() }
     private val authPrefs = context.getSharedPreferences("stocker_auth", Context.MODE_PRIVATE)
 
     val items = mutableListOf<StockItem>()
@@ -38,6 +43,40 @@ class StockerRepository(private val context: Context) {
     }
 
     fun newId(prefix: String): String = "${prefix}_${UUID.randomUUID().toString().take(8)}"
+
+    fun savePhotoFromUri(uri: Uri, prefix: String): String {
+        return try {
+            val orig = context.contentResolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input)
+            } ?: return ""
+
+            val maxDim = 1280
+            val ratio = minOf(maxDim.toFloat() / orig.width, maxDim.toFloat() / orig.height, 1.0f)
+            val targetW = (orig.width * ratio).toInt().coerceAtLeast(1)
+            val targetH = (orig.height * ratio).toInt().coerceAtLeast(1)
+            val finalBmp = if (ratio < 1.0f) {
+                Bitmap.createScaledBitmap(orig, targetW, targetH, true)
+            } else {
+                orig
+            }
+
+            if (!photoDir.exists()) photoDir.mkdirs()
+            val outFile = File(photoDir, "${prefix}_${System.currentTimeMillis()}.jpg")
+            FileOutputStream(outFile).use { fos ->
+                finalBmp.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+            }
+            if (finalBmp !== orig) orig.recycle()
+            outFile.absolutePath
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun getPhotoFile(photoPath: String): File? {
+        if (photoPath.isBlank()) return null
+        val f = File(photoPath)
+        return if (f.exists() && f.length() > 0L) f else null
+    }
 
     fun load() {
         items.clear()
@@ -97,7 +136,8 @@ class StockerRepository(private val context: Context) {
                         date = o.getString("date"),
                         itemId = o.getString("itemId"),
                         qtyBase = o.getInt("qtyBase"),
-                        note = o.optString("note", "")
+                        note = o.optString("note", ""),
+                        photoPath = o.optString("photoPath", "")
                     )
                 )
             }
@@ -115,7 +155,8 @@ class StockerRepository(private val context: Context) {
                         qtyBase = o.getInt("qtyBase"),
                         unitPrice = o.getLong("unitPrice"),
                         totalBill = o.getLong("totalBill"),
-                        note = o.optString("note", "")
+                        note = o.optString("note", ""),
+                        photoPath = o.optString("photoPath", "")
                     )
                 )
             }
@@ -131,7 +172,8 @@ class StockerRepository(private val context: Context) {
                         itemId = o.optString("itemId", ""),
                         amount = o.getLong("amount"),
                         equivalentBaseUnits = o.optDouble("equivalentBaseUnits", 0.0),
-                        note = o.optString("note", "")
+                        note = o.optString("note", ""),
+                        photoPath = o.optString("photoPath", "")
                     )
                 )
             }
@@ -148,7 +190,8 @@ class StockerRepository(private val context: Context) {
                         qtyBase = o.getInt("qtyBase"),
                         unitPrice = o.getLong("unitPrice"),
                         totalDeduction = o.getLong("totalDeduction"),
-                        note = o.optString("note", "")
+                        note = o.optString("note", ""),
+                        photoPath = o.optString("photoPath", "")
                     )
                 )
             }
@@ -199,6 +242,7 @@ class StockerRepository(private val context: Context) {
                     put("itemId", s.itemId)
                     put("qtyBase", s.qtyBase)
                     put("note", s.note)
+                    put("photoPath", s.photoPath)
                 }
             )
         }
@@ -217,6 +261,7 @@ class StockerRepository(private val context: Context) {
                     put("unitPrice", pk.unitPrice)
                     put("totalBill", pk.totalBill)
                     put("note", pk.note)
+                    put("photoPath", pk.photoPath)
                 }
             )
         }
@@ -233,6 +278,7 @@ class StockerRepository(private val context: Context) {
                     put("amount", dp.amount)
                     put("equivalentBaseUnits", dp.equivalentBaseUnits)
                     put("note", dp.note)
+                    put("photoPath", dp.photoPath)
                 }
             )
         }
@@ -250,6 +296,7 @@ class StockerRepository(private val context: Context) {
                     put("unitPrice", rt.unitPrice)
                     put("totalDeduction", rt.totalDeduction)
                     put("note", rt.note)
+                    put("photoPath", rt.photoPath)
                 }
             )
         }
