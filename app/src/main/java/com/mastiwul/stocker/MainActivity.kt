@@ -3,8 +3,10 @@ package com.mastiwul.stocker
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextUtils
@@ -35,6 +37,7 @@ import com.mastiwul.stocker.print.TableExportHelper
 import com.mastiwul.stocker.ui.OtomaxGridAdapter
 import com.mastiwul.stocker.ui.StockerDialogs
 import java.io.File
+import java.security.MessageDigest
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -42,6 +45,11 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        // Tempelkan SHA-256 sertifikat keystore baru Anda di sini (tanpa titik dua, contoh: "A1B2C3D4...")
+        private const val EXPECTED_SIGNATURE_SHA256 = "TEMPEL_SHA256_KEYSTORE_BARU_DISINI"
+    }
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var repo: StockerRepository
@@ -148,6 +156,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // Proteksi integritas tanda tangan APK
+        verifyAppSignature()
 
         repo = StockerRepository(this)
         printerHelper = ReceiptPrinterHelper(this)
@@ -278,6 +289,47 @@ class MainActivity : AppCompatActivity() {
 
         updateProductSubButtons()
         refreshDashboard()
+    }
+
+    /**
+     * Memverifikasi sidik jari SHA-256 sertifikat penandatangan APK.
+     * Jika APK dibongkar dan ditandatangani ulang dengan keystore berbeda, aplikasi otomatis ditutup.
+     */
+    private fun verifyAppSignature() {
+        val targetHash = EXPECTED_SIGNATURE_SHA256.replace(":", "").trim()
+        if (targetHash.isBlank() || targetHash == "TEMPEL_SHA256_KEYSTORE_BARU_DISINI") return
+
+        try {
+            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                )
+                info.signingInfo?.apkContentsSigners
+            } else {
+                @Suppress("DEPRECATION")
+                val info = packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.GET_SIGNATURES
+                )
+                @Suppress("DEPRECATION")
+                info.signatures
+            }
+
+            val digest = MessageDigest.getInstance("SHA-256")
+            val isValid = signatures?.any { sig ->
+                val hashBytes = digest.digest(sig.toByteArray())
+                val hexString = hashBytes.joinToString("") { "%02X".format(it) }
+                hexString.equals(targetHash, ignoreCase = true)
+            } == true
+
+            if (!isValid) {
+                Toast.makeText(this, "Tanda tangan aplikasi tidak sah!", Toast.LENGTH_LONG).show()
+                finishAffinity()
+            }
+        } catch (_: Exception) {
+            finishAffinity()
+        }
     }
 
     /**
@@ -553,7 +605,6 @@ class MainActivity : AppCompatActivity() {
 
         when (currentTab) {
             ViewTab.TRANSAKSI -> {
-                // Kolom No dihapus sesuai permintaan
                 val cols = listOf(
                     OtomaxGridAdapter.ColumnSpec("Tgl", 92, Gravity.START or Gravity.CENTER_VERTICAL),
                     OtomaxGridAdapter.ColumnSpec("ID / Pelanggan", 148, Gravity.START or Gravity.CENTER_VERTICAL),
@@ -595,7 +646,6 @@ class MainActivity : AppCompatActivity() {
                     matchText && matchStart && matchEnd
                 }
 
-                // Sortir naik/turun saat header diklik
                 filtered = when (trxSortCol) {
                     0 -> if (trxSortAsc) filtered.sortedBy { parseDateMillis(it.date) }
                          else filtered.sortedByDescending { parseDateMillis(it.date) }
@@ -822,7 +872,6 @@ class MainActivity : AppCompatActivity() {
             }
 
             ViewTab.RESELLER -> {
-                // Kolom No dihapus sesuai permintaan
                 val cols = listOf(
                     OtomaxGridAdapter.ColumnSpec("ID", 74, Gravity.START or Gravity.CENTER_VERTICAL),
                     OtomaxGridAdapter.ColumnSpec("Nama", 150, Gravity.START or Gravity.CENTER_VERTICAL),
@@ -854,7 +903,6 @@ class MainActivity : AppCompatActivity() {
                     matchIdOrName && matchNote
                 }
 
-                // Sortir naik/turun saat header diklik
                 filteredParties = when (resSortCol) {
                     0 -> if (resSortAsc) filteredParties.sortedBy { it.party.code.lowercase() }
                          else filteredParties.sortedByDescending { it.party.code.lowercase() }
@@ -895,7 +943,6 @@ class MainActivity : AppCompatActivity() {
                         ),
                         onLongClick = { anchorView ->
                             val popup = PopupMenu(this, anchorView)
-                            // Rincian Sales masuk di urutan teratas menu long-press
                             popup.menu.add(0, 0, 0, "📄 Rincian Sales (${ps.party.code})")
                             popup.menu.add(0, 1, 1, "Catat Pengambilan (${ps.party.code})")
                             popup.menu.add(0, 2, 2, "Catat Setoran (${ps.party.code})")
