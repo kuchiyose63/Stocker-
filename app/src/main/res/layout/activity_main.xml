@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#E2E8F0"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:background="#E8ECEF">
 
+    <!-- Header Klasik Otomax -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#0D47A1"
-        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="10dp">
+        android:background="#0A3D91"
+        android:padding="12dp"
+        android:gravity="center_vertical">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -25,285 +25,305 @@
                 android:layout_height="wrap_content"
                 android:text="Stocker"
                 android:textColor="#FFFFFF"
-                android:textSize="17sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tvHeaderStatus"
+                android:id="@+id/tvAppVersion"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Offline Ready"
-                android:textColor="#BBDEFB"
-                android:textSize="11sp" />
+                android:text="v1.0.69 • Offline Ready"
+                android:textColor="#B8D0F5"
+                android:textSize="11sp"
+                android:layout_marginTop="2dp" />
         </LinearLayout>
 
-        <androidx.appcompat.widget.AppCompatButton
+        <Button
             android:id="@+id/btnInfo"
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
-            android:background="@drawable/bg_otomax_button"
-            android:minWidth="0dp"
-            android:paddingLeft="11dp"
-            android:paddingRight="11dp"
+            android:layout_height="36dp"
             android:text="Info"
-            android:textAllCaps="false"
-            android:textColor="#0F172A"
             android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:textColor="#111111"
+            android:background="@drawable/bg_otomax_button"
+            android:minWidth="64dp"
+            android:layout_marginEnd="6dp" />
 
-        <androidx.appcompat.widget.AppCompatButton
+        <Button
             android:id="@+id/btnLock"
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/bg_otomax_button"
-            android:minWidth="0dp"
-            android:paddingLeft="11dp"
-            android:paddingRight="11dp"
+            android:layout_height="36dp"
             android:text="Kunci"
-            android:textAllCaps="false"
-            android:textColor="#0F172A"
             android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:textColor="#111111"
+            android:background="@drawable/bg_otomax_button"
+            android:minWidth="64dp" />
     </LinearLayout>
 
+    <!-- Banner Ringkasan -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginLeft="8dp"
-        android:layout_marginTop="6dp"
-        android:layout_marginRight="8dp"
-        android:layout_marginBottom="4dp"
-        android:background="@drawable/bg_otomax_window"
         android:orientation="vertical"
+        android:background="@drawable/bg_otomax_info_banner"
+        android:layout_margin="8dp"
         android:padding="10dp">
 
         <TextView
-            android:id="@+id/tvSummaryTop"
+            android:id="@+id/tvStockSummary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Gudang: 0 • Di Luar: 0"
-            android:textColor="#0F172A"
-            android:textSize="12.5sp"
+            android:textColor="#111111"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/tvSummaryBottom"
+            android:id="@+id/tvFinanceSummary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
             android:text="Setoran: Rp 0 • Piutang: Rp 0"
-            android:textColor="#0D47A1"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textColor="#0A3D91"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:layout_marginTop="4dp" />
     </LinearLayout>
 
-    <com.google.android.material.tabs.TabLayout
-        android:id="@+id/tabMain"
+    <!-- Tab Bar -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="40dp"
-        android:background="#ECEEF2"
-        app:tabGravity="fill"
-        app:tabIndicatorColor="#0D47A1"
-        app:tabIndicatorHeight="3dp"
-        app:tabMode="fixed"
-        app:tabSelectedTextColor="#0D47A1"
-        app:tabTextColor="#475569">
-
-        <com.google.android.material.tabs.TabItem
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Transaksi" />
-
-        <com.google.android.material.tabs.TabItem
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Produk" />
-
-        <com.google.android.material.tabs.TabItem
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Reseller" />
-    </com.google.android.material.tabs.TabLayout>
-
-    <LinearLayout
-        android:id="@+id/llProductSubMenu"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#E2E8F0"
         android:orientation="horizontal"
-        android:paddingLeft="8dp"
-        android:paddingTop="5dp"
-        android:paddingRight="8dp"
-        android:paddingBottom="4dp"
-        android:visibility="gone">
+        android:background="#D6DCE2">
 
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnSubProductList"
+        <LinearLayout
+            android:id="@+id/tabTransaksi"
             android:layout_width="0dp"
-            android:layout_height="32dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_otomax_button_primary"
-            android:text="List Produk"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:orientation="vertical"
+            android:gravity="center"
+            android:clickable="true"
+            android:focusable="true">
 
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnSubProductStock"
+            <TextView
+                android:id="@+id/tvTabTransaksi"
+                android:layout_width="wrap_content"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="TRANSAKSI"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="#0A3D91" />
+
+            <View
+                android:id="@+id/indTabTransaksi"
+                android:layout_width="match_parent"
+                android:layout_height="3dp"
+                android:background="#0A3D91" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/tabProduk"
             android:layout_width="0dp"
-            android:layout_height="32dp"
-            android:layout_marginStart="6dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_otomax_button"
-            android:text="Rekap Stok Produk"
-            android:textAllCaps="false"
-            android:textColor="#0F172A"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:orientation="vertical"
+            android:gravity="center"
+            android:clickable="true"
+            android:focusable="true">
+
+            <TextView
+                android:id="@+id/tvTabProduk"
+                android:layout_width="wrap_content"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="PRODUK"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="#444444" />
+
+            <View
+                android:id="@+id/indTabProduk"
+                android:layout_width="match_parent"
+                android:layout_height="3dp"
+                android:background="#0A3D91"
+                android:visibility="invisible" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/tabReseller"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:clickable="true"
+            android:focusable="true">
+
+            <TextView
+                android:id="@+id/tvTabReseller"
+                android:layout_width="wrap_content"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="RESELLER"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="#444444" />
+
+            <View
+                android:id="@+id/indTabReseller"
+                android:layout_width="match_parent"
+                android:layout_height="3dp"
+                android:background="#0A3D91"
+                android:visibility="invisible" />
+        </LinearLayout>
     </LinearLayout>
 
+    <!-- Baris Filter -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#ECEEF2"
-        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="8dp"
-        android:paddingTop="5dp"
-        android:paddingRight="8dp"
-        android:paddingBottom="5dp">
+        android:padding="6dp"
+        android:background="#F0F3F6"
+        android:gravity="center_vertical">
 
         <EditText
-            android:id="@+id/etFilter"
+            android:id="@+id/etFilterPrimary"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="36dp"
             android:layout_weight="1"
             android:background="@drawable/bg_otomax_input"
             android:hint="Filter ID / Nama..."
-            android:imeOptions="actionSearch"
-            android:inputType="text"
-            android:maxLines="1"
-            android:paddingLeft="10dp"
-            android:paddingRight="10dp"
-            android:textColor="#0F172A"
-            android:textSize="12.5sp" />
+            android:textSize="12sp"
+            android:paddingHorizontal="8dp"
+            android:singleLine="true"
+            android:imeOptions="actionSearch" />
 
+        <!-- Filter Rentang Tanggal (Khusus Tab Transaksi) -->
+        <TextView
+            android:id="@+id/btnFilterDateRange"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_otomax_input"
+            android:text="Semua Tanggal"
+            android:textSize="11.5sp"
+            android:textColor="#333333"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="8dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="visible" />
+
+        <!-- Filter Catatan (Khusus Tab Reseller) -->
         <EditText
             android:id="@+id/etFilterNote"
             android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_marginStart="6dp"
+            android:layout_height="36dp"
             android:layout_weight="1"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_otomax_input"
             android:hint="Filter Catatan..."
-            android:imeOptions="actionSearch"
-            android:inputType="text"
-            android:maxLines="1"
-            android:paddingLeft="10dp"
-            android:paddingRight="10dp"
-            android:textColor="#0F172A"
-            android:textSize="12.5sp"
+            android:textSize="12sp"
+            android:paddingHorizontal="8dp"
+            android:singleLine="true"
             android:visibility="gone" />
 
-        <androidx.appcompat.widget.AppCompatButton
+        <Button
             android:id="@+id/btnClearFilter"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:layout_marginStart="6dp"
+            android:text="×"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#333333"
             android:background="@drawable/bg_otomax_button"
-            android:minWidth="0dp"
-            android:padding="0dp"
-            android:text="✕"
-            android:textColor="#0F172A"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:padding="0dp" />
     </LinearLayout>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1.5dp"
-        android:background="#64748B" />
-
+    <!-- Kontainer Grid Horizontal Scrollable -->
     <HorizontalScrollView
+        android:id="@+id/hsvGrid"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="#FFFFFF"
         android:fillViewport="true"
-        android:scrollbars="horizontal">
+        android:background="#FFFFFF">
 
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:orientation="vertical">
 
+            <!-- Header Kolom Grid -->
             <LinearLayout
-                android:id="@+id/llTableHeader"
+                android:id="@+id/gridHeaderContainer"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:background="#DCE4F0"
-                android:orientation="horizontal" />
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:background="#D9E2EC"
+                android:minHeight="36dp" />
 
             <View
                 android:layout_width="match_parent"
-                android:layout_height="1.5dp"
-                android:background="#64748B" />
+                android:layout_height="1dp"
+                android:background="#9FB3C8" />
 
+            <!-- Isi Data Grid -->
             <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvLedger"
+                android:id="@+id/rvGrid"
                 android:layout_width="wrap_content"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:background="#FFFFFF" />
+                android:scrollbars="vertical" />
         </LinearLayout>
     </HorizontalScrollView>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1.5dp"
-        android:background="#64748B" />
-
+    <!-- Footer Summary & Tombol Aksi -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#ECEEF2"
-        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="10dp"
-        android:paddingTop="6dp"
-        android:paddingRight="10dp"
-        android:paddingBottom="8dp">
+        android:background="#D6DCE2"
+        android:padding="8dp"
+        android:gravity="center_vertical">
 
         <TextView
-            android:id="@+id/tvBottomStatus"
+            android:id="@+id/tvFooterSummary"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:background="@drawable/bg_otomax_input"
-            android:paddingLeft="10dp"
-            android:paddingTop="6dp"
-            android:paddingRight="10dp"
-            android:paddingBottom="6dp"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="8dp"
             android:text="Jumlah data: 0"
-            android:textColor="#0F172A"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:textColor="#111111"
+            android:singleLine="true"
+            android:ellipsize="end" />
 
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnPopupAction"
+        <Button
+            android:id="@+id/btnActionMenu"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:layout_marginStart="8dp"
-            android:background="@drawable/bg_otomax_button_primary"
-            android:minWidth="0dp"
-            android:paddingLeft="14dp"
-            android:paddingRight="14dp"
             android:text="+ Aksi ▾"
-            android:textAllCaps="false"
+            android:textSize="13sp"
+            android:textStyle="bold"
             android:textColor="#FFFFFF"
-            android:textSize="12.5sp"
-            android:textStyle="bold" />
+            android:background="@drawable/bg_otomax_button_primary"
+            android:paddingHorizontal="14dp" />
     </LinearLayout>
 </LinearLayout>
