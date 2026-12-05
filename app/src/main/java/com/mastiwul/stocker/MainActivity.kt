@@ -47,8 +47,9 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        // Tempelkan SHA-256 sertifikat keystore baru Anda di sini (tanpa titik dua, contoh: "A1B2C3D4...")
-        private const val EXPECTED_SIGNATURE_SHA256 = "TEMPEL_SHA256_KEYSTORE_BARU_DISINI"
+        // Sidik jari SHA-256 sertifikat keystore rilis Stocker
+        private const val EXPECTED_SIGNATURE_SHA256 =
+            "16197B8681728A38CE2C75C2CD87175F306FF4C6F30E16DA40396435D58335EA"
     }
 
     private lateinit var binding: ActivityMainBinding
@@ -297,7 +298,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun verifyAppSignature() {
         val targetHash = EXPECTED_SIGNATURE_SHA256.replace(":", "").trim()
-        if (targetHash.isBlank() || targetHash == "TEMPEL_SHA256_KEYSTORE_BARU_DISINI") return
+        if (targetHash.isBlank()) return
 
         try {
             val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
