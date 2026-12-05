@@ -5,26 +5,42 @@ plugins {
 
 android {
     namespace = "com.mastiwul.stocker"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "com.mastiwul.stocker"
-        minSdk = 26
-        targetSdk = 35
-
-        versionCode = 1
-        versionName = "1.0.1 (local)"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 73
+        versionName = "1.0.73"
     }
 
     signingConfigs {
-        getByName("debug") {
-            val ks = file("stocker.keystore")
-            if (ks.exists()) {
-                storeFile = ks
-                storePassword = "stocker123"
-                keyAlias = "stocker"
-                keyPassword = "stocker123"
+        create("release") {
+            val ksFile = file("stocker.keystore")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "stocker123"
+                keyAlias = System.getenv("KEY_ALIAS") ?: "stocker"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: "stocker123"
             }
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            isMinifyEnabled = false
+            isDebuggable = true
+        }
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("release")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 
@@ -59,9 +75,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
-    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
-
+    implementation("org.apache.poi:poi:5.2.5")
     implementation("org.apache.poi:poi-ooxml:5.2.5")
-    implementation("org.apache.xmlbeans:xmlbeans:5.1.1")
 }
