@@ -58,7 +58,7 @@ android {
         jvmTarget = "17"
     }
 
-        packaging {
+    packaging {
         resources {
             excludes += setOf(
                 "META-INF/DEPENDENCIES",
@@ -72,7 +72,7 @@ android {
             )
         }
     }
-
+}
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
