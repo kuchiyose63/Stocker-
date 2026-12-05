@@ -23,24 +23,16 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Ensure persistent signing keystore
+      - name: Decode Release Keystore from Secrets
         run: |
-          if [ ! -f app/stocker.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore app/stocker.keystore \
-              -storepass stocker123 \
-              -alias stocker \
-              -keypass stocker123 \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=MasTiwul, OU=Stocker, O=MasTiwul, L=Tangerang, S=Banten, C=ID"
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add app/stocker.keystore
-            git commit -m "chore: add persistent signing keystore [skip ci]"
-            git push
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > app/stocker.keystore
+          else
+            echo "ERROR: KEYSTORE_BASE64 belum diisi di GitHub Secrets!"
+            exit 1
           fi
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
 
       - name: Inject CI versionCode & versionName
         run: |
@@ -60,17 +52,21 @@ jobs:
             cp CHANGELOG.md app/src/main/assets/CHANGELOG.md
           fi
 
-      - name: Ensure gradlew wrapper & assemble debug APK
+      - name: Ensure gradlew wrapper & assemble release APK
         run: |
           if [ ! -f ./gradlew ]; then
             gradle wrapper --gradle-version 8.7 --distribution-type bin
           fi
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --stacktrace
+          ./gradlew :app:assembleRelease --stacktrace
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
       - name: Copy & Rename APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk "Stocker-v1.0.${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "Stocker-v1.0.${GITHUB_RUN_NUMBER}.apk"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
