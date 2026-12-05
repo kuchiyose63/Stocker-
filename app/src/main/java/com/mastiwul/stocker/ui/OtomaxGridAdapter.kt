@@ -1,9 +1,9 @@
 package com.mastiwul.stocker.ui
 
-import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -11,161 +11,209 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
+data class GridColumn(
+    val title: String,
+    val widthDp: Int = 0, // 0 means use weight
+    val weight: Float = 1f,
+    val gravity: Int = Gravity.START or Gravity.CENTER_VERTICAL
+)
+
+data class GridRow(
+    val id: String,
+    val cells: List<String>,
+    val cellColors: List<Int?> = emptyList(),
+    val cellBold: List<Boolean> = emptyList(),
+    val isWarning: Boolean = false
+)
+
 class OtomaxGridAdapter(
-    private val context: Context,
-    private val onRowClick: (GridRow) -> Unit,
-    private val onRowLongClick: (View, GridRow) -> Unit
-) : RecyclerView.Adapter<OtomaxGridAdapter.GridVH>() {
+    private var columns: List<GridColumn>,
+    private val onCellClick: (rowIndex: Int, colIndex: Int, row: GridRow) -> Unit,
+    private val onRowLongClick: (rowIndex: Int, row: GridRow) -> Unit
+) : RecyclerView.Adapter<OtomaxGridAdapter.GridViewHolder>() {
 
-    data class ColumnSpec(
-        val title: String,
-        val widthDp: Int,
-        val gravity: Int = Gravity.START or Gravity.CENTER_VERTICAL
-    )
-
-    data class GridRow(
-        val cells: List<String>,
-        val textColors: List<Int> = emptyList(),
-        val onClick: (() -> Unit)? = null,
-        val onLongClick: ((View) -> Unit)? = null
-    )
-
-    private var columns: List<ColumnSpec> = emptyList()
     private var rows: List<GridRow> = emptyList()
-    private var selectedPos: Int = 0
+    var selectedRowIndex: Int = -1
+        private set
+    var selectedColIndex: Int = -1
+        private set
 
-    fun submitTable(newCols: List<ColumnSpec>, newRows: List<GridRow>) {
-        columns = newCols
-        rows = newRows
-        selectedPos = if (newRows.isNotEmpty()) 0 else -1
+    fun submitData(newColumns: List<GridColumn>, newRows: List<GridRow>, keepSelection: Boolean = false) {
+        this.columns = newColumns
+        this.rows = newRows
+        if (!keepSelection) {
+            selectedRowIndex = -1
+            selectedColIndex = -1
+        } else if (selectedRowIndex >= newRows.size || selectedColIndex >= newColumns.size) {
+            selectedRowIndex = -1
+            selectedColIndex = -1
+        }
         notifyDataSetChanged()
     }
 
-    fun dpToPx(dp: Int): Int = (dp * context.resources.displayMetrics.density).toInt()
-
-    fun buildHeaderInto(container: LinearLayout, cols: List<ColumnSpec>) {
-        container.removeAllViews()
-        for (i in cols.indices) {
-            val col = cols[i]
-            val tv = TextView(context).apply {
-                text = col.title
-                textSize = 11.5f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#0F172A"))
-                gravity = col.gravity
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(dpToPx(8), dpToPx(6), dpToPx(8), dpToPx(6))
-                layoutParams = LinearLayout.LayoutParams(dpToPx(col.widthDp), ViewGroup.LayoutParams.MATCH_PARENT)
-            }
-            container.addView(tv)
-            if (i < cols.lastIndex) {
-                container.addView(verticalDivider("#94A3B8"))
-            }
-        }
+    fun selectCell(rowIndex: Int, colIndex: Int) {
+        val prevRow = selectedRowIndex
+        selectedRowIndex = rowIndex
+        selectedColIndex = colIndex
+        if (prevRow in rows.indices) notifyItemChanged(prevRow)
+        if (rowIndex in rows.indices && rowIndex != prevRow) notifyItemChanged(rowIndex)
     }
 
-    private fun verticalDivider(colorHex: String): View = View(context).apply {
-        layoutParams = LinearLayout.LayoutParams(dpToPx(1), ViewGroup.LayoutParams.MATCH_PARENT)
-        setBackgroundColor(Color.parseColor(colorHex))
+    fun clearSelection() {
+        val prevRow = selectedRowIndex
+        selectedRowIndex = -1
+        selectedColIndex = -1
+        if (prevRow in rows.indices) notifyItemChanged(prevRow)
     }
 
-    class GridVH(val rowLayout: LinearLayout) : RecyclerView.ViewHolder(rowLayout)
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): GridViewHolder {
+        val context = parent.context
+        val density = context.resources.displayMetrics.density
+        val padH = (6 * density).toInt()
+        val padV = (8 * density).toInt()
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): GridVH {
-        val wrapper = LinearLayout(parent.context).apply {
-            orientation = LinearLayout.VERTICAL
+        val rowLayout = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
+            minimumHeight = (38 * density).toInt()
         }
-        val rowLine = LinearLayout(parent.context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            minimumHeight = dpToPx(38)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+
+        val cellViews = mutableListOf<TextView>()
+        columns.forEach { col ->
+            val tv = TextView(context).apply {
+                layoutParams = if (col.widthDp > 0) {
+                    LinearLayout.LayoutParams((col.widthDp * density).toInt(), ViewGroup.LayoutParams.MATCH_PARENT)
+                } else {
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, col.weight)
+                }
+                gravity = col.gravity
+                setPadding(padH, padV, padH, padV)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            rowLayout.addView(tv)
+            cellViews.add(tv)
         }
-        val bottomBorder = View(parent.context).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dpToPx(1)
-            )
-            setBackgroundColor(Color.parseColor("#CBD5E1"))
+
+        return GridViewHolder(rowLayout, cellViews)
+    }
+
+    override fun onBindViewHolder(holder: GridViewHolder, position: Int) {
+        val row = rows[position]
+        val isRowHasSelectedCell = position == selectedRowIndex
+
+        val baseRowBg = when {
+            row.isWarning -> Color.parseColor("#FFEBEE")
+            position % 2 == 0 -> Color.parseColor("#FFFFFF")
+            else -> Color.parseColor("#F5F8FC")
         }
-        wrapper.addView(rowLine)
-        wrapper.addView(bottomBorder)
-        return GridVH(wrapper)
+
+        // Background container baris tetap warna zebra/normal
+        holder.rowLayout.setBackgroundColor(baseRowBg)
+
+        holder.cellViews.forEachIndexed { index, tv ->
+            val text = row.cells.getOrElse(index) { "" }
+            tv.text = text
+
+            val isThisCellSelected = isRowHasSelectedCell && (index == selectedColIndex)
+
+            if (isThisCellSelected) {
+                // Highlight eksklusif hanya pada satu sel yang diklik (gaya OtoMax)
+                tv.setBackgroundColor(Color.parseColor("#0A3D91"))
+                tv.setTextColor(Color.WHITE)
+                tv.setTypeface(null, Typeface.BOLD)
+            } else {
+                // Garis pemisah antar sel halus & background transparan mengikuti baris
+                tv.setBackgroundColor(Color.TRANSPARENT)
+                val customColor = row.cellColors.getOrNull(index)
+                tv.setTextColor(customColor ?: Color.parseColor("#111111"))
+                val isBold = row.cellBold.getOrNull(index) == true
+                tv.setTypeface(null, if (isBold) Typeface.BOLD else Typeface.NORMAL)
+            }
+
+            // Klik spesifik pada tiap sel
+            tv.setOnClickListener {
+                val adapterPos = holder.bindingAdapterPosition
+                if (adapterPos != RecyclerView.NO_POSITION) {
+                    selectCell(adapterPos, index)
+                    onCellClick(adapterPos, index, rows[adapterPos])
+                }
+            }
+
+            // Long-press pada sel manapun akan memicu menu long-press baris tersebut
+            tv.setOnLongClickListener {
+                val adapterPos = holder.bindingAdapterPosition
+                if (adapterPos != RecyclerView.NO_POSITION) {
+                    selectCell(adapterPos, index)
+                    onRowLongClick(adapterPos, rows[adapterPos])
+                    true
+                } else {
+                    false
+                }
+            }
+        }
     }
 
     override fun getItemCount(): Int = rows.size
 
-    override fun onBindViewHolder(holder: GridVH, position: Int) {
-        val rowData = rows[position]
-        val rowLine = holder.rowLayout.getChildAt(0) as LinearLayout
-        rowLine.removeAllViews()
+    class GridViewHolder(
+        val rowLayout: LinearLayout,
+        val cellViews: List<TextView>
+    ) : RecyclerView.ViewHolder(rowLayout)
 
-        val isSelected = position == selectedPos
-        val bgColor = when {
-            isSelected -> Color.parseColor("#1D4ED8")
-            position % 2 == 1 -> Color.parseColor("#F8FAFC")
-            else -> Color.parseColor("#FFFFFF")
-        }
-        rowLine.setBackgroundColor(bgColor)
+    companion object {
+        fun buildHeaderView(
+            container: LinearLayout,
+            columns: List<GridColumn>,
+            sortColIndex: Int = -1,
+            sortAscending: Boolean = true,
+            onHeaderClick: ((colIndex: Int) -> Unit)? = null
+        ) {
+            container.removeAllViews()
+            val context = container.context
+            val density = context.resources.displayMetrics.density
+            val padH = (6 * density).toInt()
+            val padV = (8 * density).toInt()
 
-        for (i in columns.indices) {
-            val col = columns[i]
-            val rawVal = rowData.cells.getOrElse(i) { "" }
-            val cellText = if (i == 0 && isSelected && rawVal.isNotBlank()) "▶ $rawVal" else rawVal
-            val customColor = rowData.textColors.getOrNull(i)
-            val txtColor = when {
-                isSelected -> Color.WHITE
-                customColor != null -> customColor
-                else -> Color.parseColor("#0F172A")
-            }
-
-            val tv = TextView(context).apply {
-                text = cellText
-                textSize = 12f
-                if (isSelected || customColor != null) {
-                    setTypeface(null, Typeface.BOLD)
+            columns.forEachIndexed { index, col ->
+                val arrow = when {
+                    index != sortColIndex -> ""
+                    sortAscending -> " ▲"
+                    else -> " ▼"
                 }
-                setTextColor(txtColor)
-                gravity = col.gravity
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(dpToPx(8), dpToPx(7), dpToPx(8), dpToPx(7))
-                layoutParams = LinearLayout.LayoutParams(
-                    dpToPx(col.widthDp),
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            }
-            rowLine.addView(tv)
-            if (i < columns.lastIndex) {
-                rowLine.addView(verticalDivider(if (isSelected) "#60A5FA" else "#CBD5E1"))
-            }
-        }
 
-        holder.rowLayout.setOnClickListener {
-            val prev = selectedPos
-            selectedPos = holder.bindingAdapterPosition
-            if (prev >= 0) notifyItemChanged(prev)
-            if (selectedPos >= 0) notifyItemChanged(selectedPos)
-            onRowClick(rowData)
-        }
+                val tv = TextView(context).apply {
+                    layoutParams = if (col.widthDp > 0) {
+                        LinearLayout.LayoutParams((col.widthDp * density).toInt(), ViewGroup.LayoutParams.MATCH_PARENT)
+                    } else {
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, col.weight)
+                    }
+                    text = col.title + arrow
+                    gravity = col.gravity
+                    setPadding(padH, padV, padH, padV)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(
+                        if (index == sortColIndex) Color.parseColor("#0A3D91")
+                        else Color.parseColor("#222222")
+                    )
+                    if (index == sortColIndex) {
+                        setBackgroundColor(Color.parseColor("#D6E4F7"))
+                    }
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
 
-        holder.rowLayout.setOnLongClickListener { v ->
-            val prev = selectedPos
-            selectedPos = holder.bindingAdapterPosition
-            if (prev >= 0) notifyItemChanged(prev)
-            if (selectedPos >= 0) notifyItemChanged(selectedPos)
-            if (rowData.onLongClick != null) {
-                onRowLongClick(v, rowData)
-                true
-            } else {
-                false
+                    if (onHeaderClick != null) {
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { onHeaderClick(index) }
+                    }
+                }
+                container.addView(tv)
             }
         }
     }
