@@ -13,8 +13,7 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.widget.Toast
 import androidx.core.content.FileProvider
-import com.mastiwul.stocker.ui.GridColumn
-import com.mastiwul.stocker.ui.GridRow
+import com.mastiwul.stocker.ui.OtomaxGridAdapter
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -27,8 +26,8 @@ object TableExportHelper {
         context: Context,
         reportTitle: String,
         subtitleInfo: String,
-        columns: List<GridColumn>,
-        rows: List<GridRow>
+        columns: List<OtomaxGridAdapter.ColumnSpec>,
+        rows: List<OtomaxGridAdapter.GridRow>
     ) {
         if (rows.isEmpty()) {
             Toast.makeText(context, "Tidak ada data untuk diexport", Toast.LENGTH_SHORT).show()
@@ -38,7 +37,7 @@ object TableExportHelper {
         try {
             val bitmap = renderTableToBitmap(reportTitle, subtitleInfo, columns, rows)
             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val safeTitle = reportTitle.replace(Regex("[^a-zA-Z0-9_-]"), "_")
             val file = File(exportDir, "${safeTitle}_$timestamp.jpg")
 
@@ -57,8 +56,8 @@ object TableExportHelper {
         context: Context,
         reportTitle: String,
         subtitleInfo: String,
-        columns: List<GridColumn>,
-        rows: List<GridRow>
+        columns: List<OtomaxGridAdapter.ColumnSpec>,
+        rows: List<OtomaxGridAdapter.GridRow>
     ) {
         if (rows.isEmpty()) {
             Toast.makeText(context, "Tidak ada data untuk diexport", Toast.LENGTH_SHORT).show()
@@ -69,7 +68,7 @@ object TableExportHelper {
             val pdfDocument = PdfDocument()
             val colWidths = calculateColumnWidthsPx(columns)
             val tableWidth = colWidths.sum()
-            val margin = 32
+            val margin = 28
             val pageWidth = maxOf(tableWidth + (margin * 2), 680)
             val pageHeight = 1120
             val headerBannerHeight = 76
@@ -105,7 +104,7 @@ object TableExportHelper {
             pdfDocument.finishPage(page)
 
             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val safeTitle = reportTitle.replace(Regex("[^a-zA-Z0-9_-]"), "_")
             val file = File(exportDir, "${safeTitle}_$timestamp.pdf")
 
@@ -123,8 +122,8 @@ object TableExportHelper {
     private fun renderTableToBitmap(
         reportTitle: String,
         subtitleInfo: String,
-        columns: List<GridColumn>,
-        rows: List<GridRow>
+        columns: List<OtomaxGridAdapter.ColumnSpec>,
+        rows: List<OtomaxGridAdapter.GridRow>
     ): Bitmap {
         val colWidths = calculateColumnWidthsPx(columns)
         val tableWidth = colWidths.sum()
@@ -154,13 +153,9 @@ object TableExportHelper {
         return bitmap
     }
 
-    private fun calculateColumnWidthsPx(columns: List<GridColumn>): List<Int> {
+    private fun calculateColumnWidthsPx(columns: List<OtomaxGridAdapter.ColumnSpec>): List<Int> {
         return columns.map { col ->
-            if (col.widthDp > 0) {
-                (col.widthDp * 1.45f).toInt().coerceAtLeast(80)
-            } else {
-                (col.weight * 150f).toInt().coerceAtLeast(120)
-            }
+            (col.widthDp * 1.45f).toInt().coerceAtLeast(80)
         }
     }
 
@@ -197,7 +192,7 @@ object TableExportHelper {
         startX: Int,
         y: Int,
         height: Int,
-        columns: List<GridColumn>,
+        columns: List<OtomaxGridAdapter.ColumnSpec>,
         colWidths: List<Int>
     ) {
         val totalW = colWidths.sum()
@@ -208,7 +203,7 @@ object TableExportHelper {
             strokeWidth = 1.5f
         }
         val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#111111")
+            color = Color.parseColor("#0F172A")
             textSize = 14f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
@@ -240,20 +235,16 @@ object TableExportHelper {
         y: Int,
         height: Int,
         rowIndex: Int,
-        row: GridRow,
-        columns: List<GridColumn>,
+        row: OtomaxGridAdapter.GridRow,
+        columns: List<OtomaxGridAdapter.ColumnSpec>,
         colWidths: List<Int>
     ) {
         val totalW = colWidths.sum()
         val bgPaint = Paint().apply {
-            color = when {
-                row.isWarning -> Color.parseColor("#FFEBEE")
-                rowIndex % 2 == 0 -> Color.WHITE
-                else -> Color.parseColor("#F7FAFD")
-            }
+            color = if (rowIndex % 2 == 0) Color.WHITE else Color.parseColor("#F8FAFC")
         }
         val borderPaint = Paint().apply {
-            color = Color.parseColor("#DCE3EC")
+            color = Color.parseColor("#CBD5E1")
             style = Paint.Style.STROKE
             strokeWidth = 1f
         }
@@ -265,13 +256,16 @@ object TableExportHelper {
         columns.forEachIndexed { idx, col ->
             val w = colWidths[idx]
             val rawText = row.cells.getOrElse(idx) { "" }.replace("\n", " ")
-            val isBold = row.cellBold.getOrNull(idx) == true
-            val textColor = row.cellColors.getOrNull(idx) ?: Color.parseColor("#1A1A1A")
+            val textColor = row.textColors.getOrNull(idx) ?: Color.parseColor("#0F172A")
 
             val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textColor
                 textSize = 13.5f
-                typeface = if (isBold) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
+                typeface = if (row.textColors.getOrNull(idx) != null) {
+                    Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                } else {
+                    Typeface.DEFAULT
+                }
             }
 
             val text = TextUtils.ellipsize(rawText, textPaint, (w - 14).toFloat(), TextUtils.TruncateAt.END).toString()
