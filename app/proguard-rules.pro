@@ -10,7 +10,13 @@
 -keep class javax.xml.** { *; }
 -keep class org.apache.xmlbeans.** { *; }
 
+# Abaikan kelas referensi opsional desktop/OSGi/XML-DSig dari Apache POI & Log4j
+-dontwarn aQute.bnd.**
+-dontwarn org.osgi.**
+-dontwarn org.etsi.**
+-dontwarn org.w3.**
 -dontwarn org.apache.poi.**
+-dontwarn org.apache.logging.log4j.**
 -dontwarn org.openxmlformats.**
 -dontwarn org.apache.xmlbeans.**
 -dontwarn javax.xml.**
