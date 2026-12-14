@@ -55,6 +55,9 @@ class StockerDialogs(
 
     private val numFmt = NumberFormat.getNumberInstance(Locale("id", "ID"))
 
+    private fun dp(value: Int): Int =
+        (value * context.resources.displayMetrics.density).toInt()
+
     private fun todayText(): String =
         SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")).format(Date())
 
@@ -542,7 +545,7 @@ class StockerDialogs(
             }
 
             btnPlus.setOnClickListener {
-                val cur = physicalMap[b.item.id] ?: 0
+                val cur = (physicalMap[b.item.id] ?: 0)
                 val next = cur + 1
                 physicalMap[b.item.id] = next
                 isUpdatingProgrammatically = true
@@ -677,7 +680,7 @@ class StockerDialogs(
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 12 }
+            ).apply { bottomMargin = dp(8) }
         }
         val topKpiRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -700,7 +703,7 @@ class StockerDialogs(
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#0D47A1"))
-            setPadding(0, 6, 0, 6)
+            setPadding(0, dp(4), 0, dp(4))
         }
         kpiCard.addView(tvGrandCash)
 
@@ -729,11 +732,11 @@ class StockerDialogs(
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 14; bottomMargin = 6 }
+            ).apply { topMargin = dp(10); bottomMargin = dp(4) }
         }
         val btnResetCash = raisedButton("Reset Hitungan", primary = false).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = 8
+                marginEnd = dp(6)
             }
         }
         val btnShareJpg = raisedButton("JPG", primary = false).apply {
@@ -741,7 +744,7 @@ class StockerDialogs(
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = 8 }
+            ).apply { marginEnd = dp(6) }
         }
         val btnSharePdf = raisedButton("PDF", primary = false).apply {
             setTextColor(Color.parseColor("#DC2626"))
@@ -813,8 +816,8 @@ class StockerDialogs(
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 8 }
-                setPadding(16, 12, 16, 12)
+                ).apply { bottomMargin = dp(6) }
+                setPadding(dp(10), dp(8), dp(10), dp(8))
             }
 
             val row = LinearLayout(context).apply {
@@ -822,42 +825,59 @@ class StockerDialogs(
                 gravity = Gravity.CENTER_VERTICAL
             }
 
+            // Lebar pas 1 baris agar tidak terlipat vertikal
             val tvDenom = TextView(context).apply {
                 text = "Rp ${numFmt.format(d)}"
-                textSize = 13f
+                textSize = 12.5f
+                maxLines = 1
+                isSingleLine = true
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor("#0F172A"))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(dp(82), LinearLayout.LayoutParams.WRAP_CONTENT)
             }
 
             val btnMinus = raisedButton("−", primary = false).apply {
-                setPadding(20, 6, 20, 6)
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             }
+
             val etQty = EditText(context).apply {
                 setText("0")
                 inputType = InputType.TYPE_CLASS_NUMBER
                 gravity = Gravity.CENTER
-                textSize = 13f
+                textSize = 12.5f
+                maxLines = 1
+                isSingleLine = true
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor("#0F172A"))
                 background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_input)
-                setPadding(10, 8, 10, 8)
-                layoutParams = LinearLayout.LayoutParams(105, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = 6
-                    marginEnd = 6
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(34)).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(4)
                 }
             }
+
             val btnPlus = raisedButton("+", primary = false).apply {
-                setPadding(20, 6, 20, 6)
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             }
 
             val tvSub = TextView(context).apply {
                 text = "Rp 0"
-                textSize = 12.5f
+                textSize = 12f
+                maxLines = 1
+                isSingleLine = true
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor("#16A34A"))
-                gravity = Gravity.END
-                layoutParams = LinearLayout.LayoutParams(190, LinearLayout.LayoutParams.WRAP_CONTENT)
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(6)
+                }
             }
 
             qtyEditViews[d] = etQty
