@@ -1,0 +1,258 @@
+name: Build Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump_override:
+        description: "Mode kenaikan versi (auto, patch, minor, major)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Locate Project Root & Bootstrap Gradle Wrapper
+        id: project_env
+        run: |
+          PROJECT_DIR="."
+          if [ ! -f "./gradlew" ]; then
+            FOUND_GRADLEW=$(find . -maxdepth 3 -name "gradlew" -not -path "*/.*" | head -n 1)
+            if [ -n "$FOUND_GRADLEW" ]; then
+              PROJECT_DIR=$(dirname "$FOUND_GRADLEW")
+              echo "Menemukan gradlew di subfolder: $PROJECT_DIR"
+            fi
+          fi
+
+          cd "$PROJECT_DIR"
+          if [ ! -f "build.gradle" ] && [ ! -f "build.gradle.kts" ]; then
+            echo "Error: build.gradle atau build.gradle.kts tidak ditemukan di $PROJECT_DIR."
+            exit 1
+          fi
+
+          if [ ! -f "./gradlew" ]; then
+            echo "gradlew tidak ditemukan di repo, membuat wrapper otomatis..."
+            if [ -f "gradle/wrapper/gradle-wrapper.properties" ]; then
+              WRAPPER_VER=$(grep -oE 'gradle-[0-9]+\.[0-9]+(\.[0-9]+)?' gradle/wrapper/gradle-wrapper.properties | head -n 1 | sed 's/gradle-//')
+              if [ -n "$WRAPPER_VER" ]; then
+                gradle wrapper --gradle-version "$WRAPPER_VER"
+              else
+                gradle wrapper
+              fi
+            else
+              gradle wrapper
+            fi
+          fi
+
+          chmod +x ./gradlew
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+    
+      - name: Auto Bump Version & Generate Changelog
+        id: bump
+        env:
+          BUMP_OVERRIDE: ${{ inputs.bump_override || 'auto' }}
+        run: |
+          cd "${{ steps.project_env.outputs.project_dir }}"
+          python3 - <<'PY'
+          import os, re, subprocess
+          from datetime import datetime, timezone, timedelta
+          from pathlib import Path
+
+          GRADLE_FILE = Path("app/build.gradle.kts")
+          REPO_NAME = os.environ.get("GITHUB_REPOSITORY", "Stocker-").split("/")[-1]
+          content = GRADLE_FILE.read_text(encoding="utf-8")
+
+          cm = re.search(r"versionCode\s*=?\s*(\d+)", content)
+          nm = re.search(r"versionName\s*=?\s*[\"'](\d+)\.(\d+)\.(\d+)[\"']", content)
+          code = (int(cm.group(1)) if cm else 1) + 1
+          major, minor, patch = (int(nm.group(1)), int(nm.group(2)), int(nm.group(3))) if nm else (1, 0, 0)
+
+          last_tag = subprocess.run(
+              ["git", "describe", "--tags", "--abbrev=0"],
+              capture_output=True, text=True
+          ).stdout.strip()
+
+          log_range = f"{last_tag}..HEAD" if last_tag else "HEAD"
+          raw_logs = subprocess.run(
+              ["git", "log", log_range, "--no-merges", "--pretty=format:%h|%s"],
+              capture_output=True, text=True
+          ).stdout.strip().splitlines()
+
+          feats, fixes, others = [], [], []
+          for line in raw_logs:
+              if "|" not in line:
+                  continue
+              sha, msg = line.split("|", 1)
+              if "[skip ci]" in msg:
+                  continue
+              low = msg.lower()
+              entry = f"- {msg} (`{sha}`)"
+              if low.startswith("feat") or "create " in low or "tambah" in low:
+                  feats.append(entry)
+              elif low.startswith("fix") or "perbaik" in low:
+                  fixes.append(entry)
+              else:
+                  others.append(entry)
+
+          ov = os.environ.get("BUMP_OVERRIDE", "auto").lower()
+          if ov == "major":
+              major, minor, patch = major + 1, 0, 0
+          elif ov == "minor":
+              minor, patch = minor + 1, 0
+          elif ov == "patch":
+              patch += 1
+          else:
+              joined = "\n".join(raw_logs).lower()
+              if "breaking" in joined or "feat!:" in joined:
+                  major, minor, patch = major + 1, 0, 0
+              elif feats:
+                  minor, patch = minor + 1, 0
+              else:
+                  patch += 1
+
+          ver = f"{major}.{minor}.{patch}"
+          content = re.sub(r"(versionCode\s*=?\s*)\d+", rf"\g<1>{code}", content, count=1)
+          content = re.sub(r"(versionName\s*=?\s*[\"'])[^\"']+([\"'])", rf"\g<1>{ver}\g<2>", content, count=1)
+          GRADLE_FILE.write_text(content, encoding="utf-8")
+
+          wib = timezone(timedelta(hours=7))
+          now_str = datetime.now(wib).strftime("%Y-%m-%d %H:%M WIB")
+
+          notes = [f"## [v{ver}] - {now_str}", ""]
+          if feats:
+              notes += ["### ✨ Fitur Baru", *feats, ""]
+          if fixes:
+              notes += ["### 🐛 Perbaikan Bug", *fixes, ""]
+          if others:
+              notes += ["### ⚡ Peningkatan & Optimasi", *others, ""]
+          if not (feats or fixes or others):
+              notes += ["- Pembaruan rilis otomatis", ""]
+          notes += [
+              "---",
+              f"**Info Build:** `versionCode {code}` • Signed Release APK"
+          ]
+          Path("RELEASE_NOTES.md").write_text("\n".join(notes), encoding="utf-8")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"new_tag=v{ver}\nnew_version_name={ver}\nnew_version_code={code}\napp_name={REPO_NAME}\ngradle_file={GRADLE_FILE}\n")
+          PY
+
+      - name: Decode Release Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.SIGNING_KEY }}
+          KEYSTORE_PWD: ${{ secrets.KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+          KEY_ALIAS_VAL: ${{ secrets.KEY_ALIAS }}
+        run: |
+          cd "${{ steps.project_env.outputs.project_dir }}"
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "Error: Secret KEYSTORE_BASE64 / SIGNING_KEY belum diisi di repo ini!"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > app/release.keystore
+          cp app/release.keystore app/release.jks
+          cp app/release.keystore release.keystore
+          keytool -list -keystore app/release.keystore -storepass "$KEYSTORE_PWD" -alias "$KEY_ALIAS_VAL" > /dev/null
+    
+
+      - name: Build Release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          cd "${{ steps.project_env.outputs.project_dir }}"
+          ./gradlew :app:assembleRelease
+    
+
+      - name: Sign & Prepare Release APK Only (Tanpa mapping.txt)
+        id: rename_apk
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          cd "${{ steps.project_env.outputs.project_dir }}"
+          SRC_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
+          if [ -z "$SRC_APK" ]; then
+            echo "Error: File APK hasil build tidak ditemukan di app/build/outputs/apk/release!"
+            exit 1
+          fi
+          DEST_APK="app/build/outputs/apk/release/${{ steps.bump.outputs.app_name }}-${{ steps.bump.outputs.new_tag }}.apk"
+          if [[ "$SRC_APK" == *"unsigned"* ]]; then
+            echo "APK belum tertandatangani oleh Gradle, menandatangani otomatis dengan apksigner..."
+            BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+            ALIGNED_APK="app/build/outputs/apk/release/aligned-tmp.apk"
+            "$BUILD_TOOLS/zipalign" -f -p 4 "$SRC_APK" "$ALIGNED_APK"
+            KEY_PWD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks app/release.keystore \
+              --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass "pass:$KEYSTORE_PASSWORD" \
+              --key-pass "pass:$KEY_PWD" \
+              --out "$DEST_APK" \
+              "$ALIGNED_APK"
+            rm -f "$SRC_APK" "$ALIGNED_APK"
+          elif [ "$SRC_APK" != "$DEST_APK" ]; then
+            mv "$SRC_APK" "$DEST_APK"
+          fi
+          rm -rf app/build/outputs/mapping
+          echo "apk_path=${{ steps.project_env.outputs.project_dir }}/$DEST_APK" >> "$GITHUB_OUTPUT"
+    
+
+      - name: Cleanup Keystore Files
+        if: always()
+        run: |
+          cd "${{ steps.project_env.outputs.project_dir }}"
+          rm -f app/release.keystore app/release.jks release.keystore
+    
+      - name: Commit Bumped Version
+        run: |
+          cd "${{ steps.project_env.outputs.project_dir }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${{ steps.bump.outputs.gradle_file }}"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): ${{ steps.bump.outputs.new_tag }} [skip ci]"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Upload Artifact APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.bump.outputs.app_name }}-${{ steps.bump.outputs.new_tag }}-release
+          path: ${{ steps.rename_apk.outputs.apk_path }}
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.bump.outputs.new_tag }}
+          name: "${{ steps.bump.outputs.app_name }} ${{ steps.bump.outputs.new_tag }}"
+          body_path: ${{ steps.project_env.outputs.project_dir }}/RELEASE_NOTES.md
+          files: ${{ steps.rename_apk.outputs.apk_path }}
