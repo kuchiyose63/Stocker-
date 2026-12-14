@@ -71,7 +71,7 @@ jobs:
 
           chmod +x ./gradlew
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-    
+
       - name: Auto Bump Version & Generate Changelog
         id: bump
         env:
@@ -162,40 +162,50 @@ jobs:
               fh.write(f"new_tag=v{ver}\nnew_version_name={ver}\nnew_version_code={code}\napp_name={REPO_NAME}\ngradle_file={GRADLE_FILE}\n")
           PY
 
-      - name: Decode Release Keystore
+      - name: Decode & Verify Release Keystore
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.SIGNING_KEY }}
-          KEYSTORE_PWD: ${{ secrets.KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
-          KEY_ALIAS_VAL: ${{ secrets.KEY_ALIAS }}
-        run: |
-          cd "${{ steps.project_env.outputs.project_dir }}"
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "Error: Secret KEYSTORE_BASE64 / SIGNING_KEY belum diisi di repo ini!"
-            exit 1
-          fi
-          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > app/release.keystore
-          cp app/release.keystore app/release.jks
-          cp app/release.keystore release.keystore
-          keytool -list -keystore app/release.keystore -storepass "$KEYSTORE_PWD" -alias "$KEY_ALIAS_VAL" > /dev/null
-    
-
-      - name: Build Release APK
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           cd "${{ steps.project_env.outputs.project_dir }}"
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Error: Secret KEYSTORE_BASE64 belum terisi!"
+            exit 1
+          fi
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "Error: Secret KEYSTORE_PASSWORD atau KEY_ALIAS belum terisi!"
+            exit 1
+          fi
+
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > app/release.keystore
+          cp app/release.keystore app/release.jks
+          cp app/release.keystore release.keystore
+
+          keytool -list \
+            -keystore app/release.keystore \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -alias "$KEY_ALIAS" > /dev/null
+          echo "Keystore & alias '$KEY_ALIAS' terverifikasi valid."
+
+      - name: Build Release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+        run: |
+          cd "${{ steps.project_env.outputs.project_dir }}"
           ./gradlew :app:assembleRelease
-    
 
       - name: Sign & Prepare Release APK Only (Tanpa mapping.txt)
         id: rename_apk
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD }}
         run: |
           cd "${{ steps.project_env.outputs.project_dir }}"
           SRC_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
@@ -203,34 +213,36 @@ jobs:
             echo "Error: File APK hasil build tidak ditemukan di app/build/outputs/apk/release!"
             exit 1
           fi
+
           DEST_APK="app/build/outputs/apk/release/${{ steps.bump.outputs.app_name }}-${{ steps.bump.outputs.new_tag }}.apk"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+
           if [[ "$SRC_APK" == *"unsigned"* ]]; then
-            echo "APK belum tertandatangani oleh Gradle, menandatangani otomatis dengan apksigner..."
-            BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+            echo "APK belum tertandatangani oleh Gradle, menandatangani dengan apksigner..."
             ALIGNED_APK="app/build/outputs/apk/release/aligned-tmp.apk"
             "$BUILD_TOOLS/zipalign" -f -p 4 "$SRC_APK" "$ALIGNED_APK"
-            KEY_PWD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
             "$BUILD_TOOLS/apksigner" sign \
               --ks app/release.keystore \
               --ks-key-alias "$KEY_ALIAS" \
               --ks-pass "pass:$KEYSTORE_PASSWORD" \
-              --key-pass "pass:$KEY_PWD" \
+              --key-pass "pass:$KEY_PASSWORD" \
               --out "$DEST_APK" \
               "$ALIGNED_APK"
             rm -f "$SRC_APK" "$ALIGNED_APK"
           elif [ "$SRC_APK" != "$DEST_APK" ]; then
             mv "$SRC_APK" "$DEST_APK"
           fi
+
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$DEST_APK"
           rm -rf app/build/outputs/mapping
           echo "apk_path=${{ steps.project_env.outputs.project_dir }}/$DEST_APK" >> "$GITHUB_OUTPUT"
-    
 
       - name: Cleanup Keystore Files
         if: always()
         run: |
           cd "${{ steps.project_env.outputs.project_dir }}"
           rm -f app/release.keystore app/release.jks release.keystore
-    
+
       - name: Commit Bumped Version
         run: |
           cd "${{ steps.project_env.outputs.project_dir }}"
