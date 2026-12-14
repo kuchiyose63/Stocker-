@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -33,11 +34,13 @@ import com.mastiwul.stocker.model.ReturnEntry
 import com.mastiwul.stocker.model.StockInEntry
 import com.mastiwul.stocker.model.StockItem
 import com.mastiwul.stocker.model.TransactionLedgerRow
+import com.mastiwul.stocker.print.TableExportHelper
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 class StockerDialogs(
     private val context: Context,
@@ -102,7 +105,7 @@ class StockerDialogs(
                 context,
                 if (primary) R.drawable.bg_otomax_button_primary else R.drawable.bg_otomax_button
             )
-            setPadding(28, 14, 28, 14)
+            setPadding(24, 14, 24, 14)
             minHeight = 0
             minimumHeight = 0
         }
@@ -115,6 +118,30 @@ class StockerDialogs(
             setTextColor(Color.parseColor(textColorHex))
             background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_input)
             setPadding(24, 18, 24, 18)
+        }
+
+    private fun freshCard(bgHex: String = "#FFFFFF", strokeHex: String = "#CBD5E1"): LinearLayout =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(bgHex))
+                setStroke(2, Color.parseColor(strokeHex))
+                cornerRadius = 14f
+            }
+            setPadding(20, 16, 20, 16)
+        }
+
+    private fun badgePill(text: String, bgHex: String, textHex: String): TextView =
+        TextView(context).apply {
+            this.text = text
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(textHex))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(bgHex))
+                cornerRadius = 999f
+            }
+            setPadding(16, 6, 16, 6)
         }
 
     private fun showOtomaxDialog(
@@ -244,7 +271,7 @@ class StockerDialogs(
         dialog.show()
     }
 
-    private fun attachDatePicker(etDate: EditText) {
+    private fun attachDatePicker(etDate: EditText, onDatePicked: (() -> Unit)? = null) {
         val cal = Calendar.getInstance()
         val fmt = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID"))
         etDate.setText(fmt.format(cal.time))
@@ -257,6 +284,7 @@ class StockerDialogs(
                 { _, year, month, dayOfMonth ->
                     cal.set(year, month, dayOfMonth)
                     etDate.setText(fmt.format(cal.time))
+                    onDatePicked?.invoke()
                 },
                 cal.get(Calendar.YEAR),
                 cal.get(Calendar.MONTH),
@@ -295,6 +323,673 @@ class StockerDialogs(
         row.addView(btnAttach)
         row.addView(tvStatus)
         box.addView(row)
+    }
+
+    // =========================================================================
+    // 1. FITUR STOCK OPNAME (SO) GUDANG + EKSPOR LAPORAN JPG / PDF
+    // =========================================================================
+    fun showStockOpnameDialog() {
+        val balances = repo.computeItemBalances()
+        if (balances.isEmpty()) {
+            Toast.makeText(context, "Belum ada master produk untuk di-opname", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val box = createFormBody()
+
+        // Kartu Ringkasan KPI Fresh ala Canvas
+        val kpiCard = freshCard("#F8FAFC", "#CBD5E1").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 14 }
+        }
+        val kpiHeaderRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val tvKpiTitle = TextView(context).apply {
+            text = "RINGKASAN HASIL OPNAME"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#475569"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val tvBadgeStatus = badgePill("0 ITEM SELISIH", "#DBEAFE", "#1D4ED8")
+        kpiHeaderRow.addView(tvKpiTitle)
+        kpiHeaderRow.addView(tvBadgeStatus)
+        kpiCard.addView(kpiHeaderRow)
+
+        val tvKpiDetail = TextView(context).apply {
+            text = "Total Sistem: 0 • Total Fisik: 0 • Selisih Nilai: Rp 0"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+            setPadding(0, 10, 0, 0)
+        }
+        kpiCard.addView(tvKpiDetail)
+        box.addView(kpiCard)
+
+        // Baris Tanggal & Catatan
+        box.addView(label("Tanggal Stock Opname"))
+        val etDate = input("Pilih tanggal")
+        attachDatePicker(etDate)
+        box.addView(etDate)
+
+        box.addView(label("Catatan Opname (Opsional)"))
+        val etGeneralNote = input("Contoh: Opname rutin akhir pekan")
+        box.addView(etGeneralNote)
+
+        // Tombol Aksi Cepat (Reset & Kirim Laporan JPG / PDF)
+        val actionStrip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 14; bottomMargin = 6 }
+        }
+        val btnResetAll = raisedButton("Samakan Sistem", primary = false).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 8
+            }
+        }
+        val btnShareJpg = raisedButton("JPG", primary = false).apply {
+            setTextColor(Color.parseColor("#0D47A1"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = 8 }
+        }
+        val btnSharePdf = raisedButton("PDF", primary = false).apply {
+            setTextColor(Color.parseColor("#DC2626"))
+        }
+        actionStrip.addView(btnResetAll)
+        actionStrip.addView(btnShareJpg)
+        actionStrip.addView(btnSharePdf)
+        box.addView(actionStrip)
+
+        box.addView(label("Daftar Produk Gudang (Sesuaikan Stok Fisik Aktual)"))
+
+        val physicalMap = mutableMapOf<String, Int>()
+        val diffViews = mutableMapOf<String, TextView>()
+        val editViews = mutableMapOf<String, EditText>()
+        var isUpdatingProgrammatically = false
+
+        fun refreshOpnameSummary() {
+            var totalSys = 0
+            var totalPhys = 0
+            var changedCount = 0
+            var diffValueRp = 0L
+
+            for (b in balances) {
+                val phys = physicalMap[b.item.id] ?: b.warehouseStock
+                val diff = phys - b.warehouseStock
+                totalSys += b.warehouseStock
+                totalPhys += phys
+                if (diff != 0) {
+                    changedCount++
+                    diffValueRp += diff * b.item.defaultPrice
+                }
+                diffViews[b.item.id]?.apply {
+                    when {
+                        diff > 0 -> {
+                            text = "+${numFmt.format(diff)}"
+                            setTextColor(Color.parseColor("#16A34A"))
+                        }
+                        diff < 0 -> {
+                            text = numFmt.format(diff)
+                            setTextColor(Color.parseColor("#DC2626"))
+                        }
+                        else -> {
+                            text = "0 (Pas)"
+                            setTextColor(Color.parseColor("#64748B"))
+                        }
+                    }
+                }
+            }
+
+            if (changedCount == 0) {
+                tvBadgeStatus.text = "SEMUA COCOK"
+                tvBadgeStatus.setTextColor(Color.parseColor("#16A34A"))
+                (tvBadgeStatus.background as? GradientDrawable)?.setColor(Color.parseColor("#DCFCE7"))
+            } else {
+                tvBadgeStatus.text = "$changedCount ITEM SELISIH"
+                tvBadgeStatus.setTextColor(Color.parseColor("#B45309"))
+                (tvBadgeStatus.background as? GradientDrawable)?.setColor(Color.parseColor("#FEF3C7"))
+            }
+
+            val signRp = if (diffValueRp > 0) "+" else if (diffValueRp < 0) "-" else ""
+            tvKpiDetail.text =
+                "Sistem: ${numFmt.format(totalSys)} • Fisik: ${numFmt.format(totalPhys)} • Selisih: ${signRp}Rp ${numFmt.format(abs(diffValueRp))}"
+        }
+
+        for (b in balances) {
+            physicalMap[b.item.id] = b.warehouseStock
+
+            val itemCard = freshCard("#FFFFFF", "#E2E8F0").apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 10 }
+            }
+
+            val topRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val tvProdName = TextView(context).apply {
+                text = "${b.item.code} • ${b.item.name}"
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#0F172A"))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val tvDiff = TextView(context).apply {
+                text = "0 (Pas)"
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#64748B"))
+            }
+            diffViews[b.item.id] = tvDiff
+            topRow.addView(tvProdName)
+            topRow.addView(tvDiff)
+            itemCard.addView(topRow)
+
+            val controlRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 10, 0, 0)
+            }
+            val tvSys = TextView(context).apply {
+                text = "Sistem: ${numFmt.format(b.warehouseStock)} ${b.item.baseUnit}"
+                textSize = 11.5f
+                setTextColor(Color.parseColor("#475569"))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val btnMinus = raisedButton("−", primary = false).apply {
+                setPadding(22, 8, 22, 8)
+            }
+            val etPhys = EditText(context).apply {
+                setText(b.warehouseStock.toString())
+                inputType = InputType.TYPE_CLASS_NUMBER
+                gravity = Gravity.CENTER
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#0F172A"))
+                background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_input)
+                setPadding(12, 10, 12, 10)
+                layoutParams = LinearLayout.LayoutParams(130, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = 8
+                    marginEnd = 8
+                }
+            }
+            val btnPlus = raisedButton("+", primary = false).apply {
+                setPadding(22, 8, 22, 8)
+            }
+
+            editViews[b.item.id] = etPhys
+
+            btnMinus.setOnClickListener {
+                val cur = (physicalMap[b.item.id] ?: 0).coerceAtLeast(1)
+                val next = cur - 1
+                physicalMap[b.item.id] = next
+                isUpdatingProgrammatically = true
+                etPhys.setText(next.toString())
+                isUpdatingProgrammatically = false
+                refreshOpnameSummary()
+            }
+
+            btnPlus.setOnClickListener {
+                val cur = physicalMap[b.item.id] ?: 0
+                val next = cur + 1
+                physicalMap[b.item.id] = next
+                isUpdatingProgrammatically = true
+                etPhys.setText(next.toString())
+                isUpdatingProgrammatically = false
+                refreshOpnameSummary()
+            }
+
+            etPhys.addTextChangedListener(SimpleTextWatcher {
+                if (isUpdatingProgrammatically) return@SimpleTextWatcher
+                val v = etPhys.text.toString().toIntOrNull() ?: 0
+                physicalMap[b.item.id] = v
+                refreshOpnameSummary()
+            })
+
+            controlRow.addView(tvSys)
+            controlRow.addView(btnMinus)
+            controlRow.addView(etPhys)
+            controlRow.addView(btnPlus)
+            itemCard.addView(controlRow)
+
+            box.addView(itemCard)
+        }
+
+        refreshOpnameSummary()
+
+        btnResetAll.setOnClickListener {
+            isUpdatingProgrammatically = true
+            for (b in balances) {
+                physicalMap[b.item.id] = b.warehouseStock
+                editViews[b.item.id]?.setText(b.warehouseStock.toString())
+            }
+            isUpdatingProgrammatically = false
+            refreshOpnameSummary()
+            Toast.makeText(context, "Stok fisik disamakan dengan sistem", Toast.LENGTH_SHORT).show()
+        }
+
+        fun exportOpnameReport(asPdf: Boolean) {
+            val cols = listOf(
+                OtomaxGridAdapter.ColumnSpec("Kode", 76, Gravity.START or Gravity.CENTER_VERTICAL),
+                OtomaxGridAdapter.ColumnSpec("Nama Produk", 164, Gravity.START or Gravity.CENTER_VERTICAL),
+                OtomaxGridAdapter.ColumnSpec("Sistem", 74, Gravity.END or Gravity.CENTER_VERTICAL),
+                OtomaxGridAdapter.ColumnSpec("Fisik", 74, Gravity.END or Gravity.CENTER_VERTICAL),
+                OtomaxGridAdapter.ColumnSpec("Selisih", 74, Gravity.END or Gravity.CENTER_VERTICAL),
+                OtomaxGridAdapter.ColumnSpec("Nilai Selisih", 108, Gravity.END or Gravity.CENTER_VERTICAL)
+            )
+            val rows = balances.map { b ->
+                val phys = physicalMap[b.item.id] ?: b.warehouseStock
+                val diff = phys - b.warehouseStock
+                val diffRp = diff * b.item.defaultPrice
+                val diffStr = when {
+                    diff > 0 -> "+${numFmt.format(diff)}"
+                    diff < 0 -> numFmt.format(diff)
+                    else -> "0"
+                }
+                val diffColor = when {
+                    diff > 0 -> Color.parseColor("#16A34A")
+                    diff < 0 -> Color.parseColor("#DC2626")
+                    else -> Color.parseColor("#475569")
+                }
+                val rpStr = when {
+                    diffRp > 0 -> "+Rp ${numFmt.format(diffRp)}"
+                    diffRp < 0 -> "-Rp ${numFmt.format(abs(diffRp))}"
+                    else -> "Rp 0"
+                }
+                OtomaxGridAdapter.GridRow(
+                    cells = listOf(
+                        b.item.code,
+                        b.item.name,
+                        numFmt.format(b.warehouseStock),
+                        numFmt.format(phys),
+                        diffStr,
+                        rpStr
+                    ),
+                    textColors = listOf(
+                        Color.parseColor("#0F172A"),
+                        Color.parseColor("#0F172A"),
+                        Color.parseColor("#475569"),
+                        Color.parseColor("#0D47A1"),
+                        diffColor,
+                        diffColor
+                    )
+                )
+            }
+            val dateVal = etDate.text.toString().trim().ifBlank { todayText() }
+            val sub = "Tgl SO: $dateVal • ${tvKpiDetail.text}"
+            if (asPdf) {
+                TableExportHelper.exportAndSharePdf(context, "Laporan Stock Opname Gudang", sub, cols, rows)
+            } else {
+                TableExportHelper.exportAndShareJpg(context, "Laporan Stock Opname Gudang", sub, cols, rows)
+            }
+        }
+
+        btnShareJpg.setOnClickListener { exportOpnameReport(asPdf = false) }
+        btnSharePdf.setOnClickListener { exportOpnameReport(asPdf = true) }
+
+        showOtomaxDialog(
+            title = "Stock Opname (SO) Gudang",
+            bannerHint = "- Sesuaikan jumlah fisik aktual tiap produk di gudang.\n- Simpan akan mencatat mutasi [OPNAME] otomatis, atau ekspor laporan SO ke JPG/PDF.",
+            bodyContent = box,
+            primaryBtnText = "Simpan Penyesuaian",
+            onPrimaryClick = {
+                val dateVal = etDate.text.toString().trim().ifBlank { todayText() }
+                val adjustments = balances.map { b ->
+                    Triple(b.item, b.warehouseStock, physicalMap[b.item.id] ?: b.warehouseStock)
+                }
+                val adjustedCount = repo.recordStockOpnameAdjustments(
+                    date = dateVal,
+                    adjustments = adjustments,
+                    generalNote = etGeneralNote.text.toString().trim()
+                )
+                if (adjustedCount == 0) {
+                    Toast.makeText(context, "Tidak ada selisih stok untuk disimpan", Toast.LENGTH_SHORT).show()
+                    false
+                } else {
+                    onDataChanged()
+                    Toast.makeText(context, "$adjustedCount produk berhasil disesuaikan stoknya", Toast.LENGTH_LONG).show()
+                    true
+                }
+            }
+        )
+    }
+
+    // =========================================================================
+    // 2. FITUR KALKULATOR PECAHAN & TUTUP BUKU KAS + EKSPOR LAPORAN JPG / PDF
+    // =========================================================================
+    fun showCashCalculatorDialog() {
+        val box = createFormBody()
+
+        // Kartu Ringkasan Kas & Selisih Fresh ala Canvas
+        val kpiCard = freshCard("#F8FAFC", "#CBD5E1").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 12 }
+        }
+        val topKpiRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val tvKpiTitle = TextView(context).apply {
+            text = "TOTAL UANG FISIK DI TANGAN"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#475569"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val tvMatchBadge = badgePill("BELUM DIHITUNG", "#E2E8F0", "#475569")
+        topKpiRow.addView(tvKpiTitle)
+        topKpiRow.addView(tvMatchBadge)
+        kpiCard.addView(topKpiRow)
+
+        val tvGrandCash = TextView(context).apply {
+            text = "Rp 0"
+            textSize = 22f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0D47A1"))
+            setPadding(0, 6, 0, 6)
+        }
+        kpiCard.addView(tvGrandCash)
+
+        val tvCompareSystem = TextView(context).apply {
+            text = "Setoran Sistem: Rp 0 • Selisih: Rp 0"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#334155"))
+        }
+        kpiCard.addView(tvCompareSystem)
+        box.addView(kpiCard)
+
+        // Tanggal Pembanding Setoran Sistem & Transfer Non-Tunai
+        box.addView(label("Tanggal Tutup Buku (Pembanding Setoran Aplikasi)"))
+        val etDate = input("Pilih tanggal")
+        box.addView(etDate)
+
+        box.addView(label("Tambahan Transfer / Non-Tunai Hari Ini (Rp)"))
+        val etTransfer = input("0", "0", InputType.TYPE_CLASS_NUMBER)
+        box.addView(etTransfer)
+
+        // Strip Tombol Aksi (Reset & Kirim JPG / PDF)
+        val actionStrip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 14; bottomMargin = 6 }
+        }
+        val btnResetCash = raisedButton("Reset Hitungan", primary = false).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 8
+            }
+        }
+        val btnShareJpg = raisedButton("JPG", primary = false).apply {
+            setTextColor(Color.parseColor("#0D47A1"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = 8 }
+        }
+        val btnSharePdf = raisedButton("PDF", primary = false).apply {
+            setTextColor(Color.parseColor("#DC2626"))
+        }
+        actionStrip.addView(btnResetCash)
+        actionStrip.addView(btnShareJpg)
+        actionStrip.addView(btnSharePdf)
+        box.addView(actionStrip)
+
+        box.addView(label("Rincian Pecahan Uang Kertas & Koin"))
+
+        val denoms = listOf(100000L, 50000L, 20000L, 10000L, 5000L, 2000L, 1000L, 500L)
+        val qtyMap = mutableMapOf<Long, Int>()
+        val subTotalViews = mutableMapOf<Long, TextView>()
+        val qtyEditViews = mutableMapOf<Long, EditText>()
+        var isUpdatingProgrammatically = false
+
+        fun recalculateCash() {
+            var cashPhysical = 0L
+            for (d in denoms) {
+                val q = qtyMap[d] ?: 0
+                val sub = d * q
+                cashPhysical += sub
+                subTotalViews[d]?.text = "Rp ${numFmt.format(sub)}"
+            }
+            val transferVal = etTransfer.text.toString().toLongOrNull() ?: 0L
+            val totalActual = cashPhysical + transferVal
+
+            val dateStr = etDate.text.toString().trim().ifBlank { todayText() }
+            val systemDeposit = repo.getTodayDepositTotal(dateStr)
+            val diff = totalActual - systemDeposit
+
+            tvGrandCash.text = "Rp ${numFmt.format(totalActual)}"
+            val diffSign = if (diff > 0) "+" else if (diff < 0) "-" else ""
+            tvCompareSystem.text =
+                "Tunai: Rp ${numFmt.format(cashPhysical)} | Sistem ($dateStr): Rp ${numFmt.format(systemDeposit)} | Selisih: ${diffSign}Rp ${numFmt.format(abs(diff))}"
+
+            when {
+                totalActual == 0L && systemDeposit == 0L -> {
+                    tvMatchBadge.text = "SIAP HITUNG"
+                    tvMatchBadge.setTextColor(Color.parseColor("#475569"))
+                    (tvMatchBadge.background as? GradientDrawable)?.setColor(Color.parseColor("#E2E8F0"))
+                }
+                diff == 0L -> {
+                    tvMatchBadge.text = "KLOP / PAS ✓"
+                    tvMatchBadge.setTextColor(Color.parseColor("#16A34A"))
+                    (tvMatchBadge.background as? GradientDrawable)?.setColor(Color.parseColor("#DCFCE7"))
+                }
+                diff > 0L -> {
+                    tvMatchBadge.text = "LEBIH +Rp ${numFmt.format(diff)}"
+                    tvMatchBadge.setTextColor(Color.parseColor("#1D4ED8"))
+                    (tvMatchBadge.background as? GradientDrawable)?.setColor(Color.parseColor("#DBEAFE"))
+                }
+                else -> {
+                    tvMatchBadge.text = "KURANG -Rp ${numFmt.format(abs(diff))}"
+                    tvMatchBadge.setTextColor(Color.parseColor("#DC2626"))
+                    (tvMatchBadge.background as? GradientDrawable)?.setColor(Color.parseColor("#FEE2E2"))
+                }
+            }
+        }
+
+        attachDatePicker(etDate) { recalculateCash() }
+        etTransfer.addTextChangedListener(SimpleTextWatcher { recalculateCash() })
+
+        for (d in denoms) {
+            qtyMap[d] = 0
+
+            val rowCard = freshCard("#FFFFFF", "#E2E8F0").apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 8 }
+                setPadding(16, 12, 16, 12)
+            }
+
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val tvDenom = TextView(context).apply {
+                text = "Rp ${numFmt.format(d)}"
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#0F172A"))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val btnMinus = raisedButton("−", primary = false).apply {
+                setPadding(20, 6, 20, 6)
+            }
+            val etQty = EditText(context).apply {
+                setText("0")
+                inputType = InputType.TYPE_CLASS_NUMBER
+                gravity = Gravity.CENTER
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#0F172A"))
+                background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_input)
+                setPadding(10, 8, 10, 8)
+                layoutParams = LinearLayout.LayoutParams(105, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = 6
+                    marginEnd = 6
+                }
+            }
+            val btnPlus = raisedButton("+", primary = false).apply {
+                setPadding(20, 6, 20, 6)
+            }
+
+            val tvSub = TextView(context).apply {
+                text = "Rp 0"
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#16A34A"))
+                gravity = Gravity.END
+                layoutParams = LinearLayout.LayoutParams(190, LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+
+            qtyEditViews[d] = etQty
+            subTotalViews[d] = tvSub
+
+            btnMinus.setOnClickListener {
+                val cur = (qtyMap[d] ?: 0).coerceAtLeast(1)
+                val next = cur - 1
+                qtyMap[d] = next
+                isUpdatingProgrammatically = true
+                etQty.setText(next.toString())
+                isUpdatingProgrammatically = false
+                recalculateCash()
+            }
+
+            btnPlus.setOnClickListener {
+                val cur = qtyMap[d] ?: 0
+                val next = cur + 1
+                qtyMap[d] = next
+                isUpdatingProgrammatically = true
+                etQty.setText(next.toString())
+                isUpdatingProgrammatically = false
+                recalculateCash()
+            }
+
+            etQty.addTextChangedListener(SimpleTextWatcher {
+                if (isUpdatingProgrammatically) return@SimpleTextWatcher
+                val v = etQty.text.toString().toIntOrNull() ?: 0
+                qtyMap[d] = v
+                recalculateCash()
+            })
+
+            row.addView(tvDenom)
+            row.addView(btnMinus)
+            row.addView(etQty)
+            row.addView(btnPlus)
+            row.addView(tvSub)
+            rowCard.addView(row)
+            box.addView(rowCard)
+        }
+
+        recalculateCash()
+
+        btnResetCash.setOnClickListener {
+            isUpdatingProgrammatically = true
+            for (d in denoms) {
+                qtyMap[d] = 0
+                qtyEditViews[d]?.setText("0")
+            }
+            etTransfer.setText("0")
+            isUpdatingProgrammatically = false
+            recalculateCash()
+            Toast.makeText(context, "Hitungan kas di-reset ke 0", Toast.LENGTH_SHORT).show()
+        }
+
+        fun exportCashReport(asPdf: Boolean) {
+            val cols = listOf(
+                OtomaxGridAdapter.ColumnSpec("Pecahan / Keterangan", 180, Gravity.START or Gravity.CENTER_VERTICAL),
+                OtomaxGridAdapter.ColumnSpec("Jumlah", 90, Gravity.END or Gravity.CENTER_VERTICAL),
+                OtomaxGridAdapter.ColumnSpec("Subtotal (Rp)", 150, Gravity.END or Gravity.CENTER_VERTICAL)
+            )
+            val rows = mutableListOf<OtomaxGridAdapter.GridRow>()
+            var cashPhysical = 0L
+            for (d in denoms) {
+                val q = qtyMap[d] ?: 0
+                val sub = d * q
+                cashPhysical += sub
+                rows.add(
+                    OtomaxGridAdapter.GridRow(
+                        cells = listOf(
+                            "Pecahan Rp ${numFmt.format(d)}",
+                            "${numFmt.format(q)} lbr/kpg",
+                            "Rp ${numFmt.format(sub)}"
+                        )
+                    )
+                )
+            }
+            val transferVal = etTransfer.text.toString().toLongOrNull() ?: 0L
+            val totalActual = cashPhysical + transferVal
+            val dateStr = etDate.text.toString().trim().ifBlank { todayText() }
+            val systemDeposit = repo.getTodayDepositTotal(dateStr)
+            val diff = totalActual - systemDeposit
+
+            rows.add(
+                OtomaxGridAdapter.GridRow(
+                    cells = listOf("Transfer / Non-Tunai", "-", "Rp ${numFmt.format(transferVal)}"),
+                    textColors = listOf(Color.parseColor("#0F172A"), Color.parseColor("#64748B"), Color.parseColor("#0D47A1"))
+                )
+            )
+            rows.add(
+                OtomaxGridAdapter.GridRow(
+                    cells = listOf("TOTAL FISIK + TRANSFER", "-", "Rp ${numFmt.format(totalActual)}"),
+                    textColors = listOf(Color.parseColor("#0D47A1"), Color.parseColor("#64748B"), Color.parseColor("#0D47A1"))
+                )
+            )
+            rows.add(
+                OtomaxGridAdapter.GridRow(
+                    cells = listOf("SETORAN SISTEM ($dateStr)", "-", "Rp ${numFmt.format(systemDeposit)}"),
+                    textColors = listOf(Color.parseColor("#334155"), Color.parseColor("#64748B"), Color.parseColor("#334155"))
+                )
+            )
+            val diffSign = if (diff > 0) "+" else if (diff < 0) "-" else ""
+            val diffColor = when {
+                diff == 0L -> Color.parseColor("#16A34A")
+                diff > 0L -> Color.parseColor("#1D4ED8")
+                else -> Color.parseColor("#DC2626")
+            }
+            rows.add(
+                OtomaxGridAdapter.GridRow(
+                    cells = listOf("SELISIH KAS (${tvMatchBadge.text})", "-", "${diffSign}Rp ${numFmt.format(abs(diff))}"),
+                    textColors = listOf(diffColor, Color.parseColor("#64748B"), diffColor)
+                )
+            )
+
+            val sub = "Tgl: $dateStr • Status: ${tvMatchBadge.text}"
+            if (asPdf) {
+                TableExportHelper.exportAndSharePdf(context, "Laporan Tutup Buku Kas Stocker", sub, cols, rows)
+            } else {
+                TableExportHelper.exportAndShareJpg(context, "Laporan Tutup Buku Kas Stocker", sub, cols, rows)
+            }
+        }
+
+        btnShareJpg.setOnClickListener { exportCashReport(asPdf = false) }
+        btnSharePdf.setOnClickListener { exportCashReport(asPdf = true) }
+
+        showOtomaxDialog(
+            title = "Kalkulator Pecahan & Tutup Buku",
+            bannerHint = "- Hitung lembar uang fisik & cocokkan otomatis dengan total setoran tanggal terpilih.\n- Ketuk JPG atau PDF untuk menyimpan/membagikan laporan tutup buku.",
+            bodyContent = box,
+            primaryBtnText = null,
+            onPrimaryClick = null
+        )
     }
 
     fun showPickupDialog(preselectedPartyId: String? = null, preselectedItemId: String? = null) {
@@ -823,10 +1518,36 @@ class StockerDialogs(
         d.show()
     }
 
+    // =========================================================================
+    // 3. OPTIMISASI MENU MAINTENANCE (STATISTIK DB, CLEANUP FOTO, BACKUP CEPAT)
+    // =========================================================================
     fun showMaintenanceDialog() {
         val box = createFormBody()
 
-        val btnDeleteOneTx = raisedButton("1. Hapus Satu Histori Transaksi...", primary = false).apply {
+        // Kartu Statistik Database & Memori
+        val statCard = freshCard("#F8FAFC", "#CBD5E1").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 14 }
+        }
+        val tvStatHeader = TextView(context).apply {
+            text = "STATUS PENYIMPANAN & DATABASE"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0D47A1"))
+        }
+        val tvStatBody = TextView(context).apply {
+            text = repo.getDatabaseStatsSummary()
+            textSize = 12f
+            setTextColor(Color.parseColor("#1E293B"))
+            setPadding(0, 6, 0, 0)
+        }
+        statCard.addView(tvStatHeader)
+        statCard.addView(tvStatBody)
+        box.addView(statCard)
+
+        val btnBackupFirst = raisedButton("0. Backup JSON Dulu Sebelum Hapus Data", primary = true).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -834,7 +1555,16 @@ class StockerDialogs(
             ).apply { setMargins(0, 0, 0, 12) }
         }
 
-        val btnDeleteParty = raisedButton("2. Hapus Reseller + Semua Transaksinya...", primary = false).apply {
+        val btnCleanPhotos = raisedButton("1. Bersihkan File Foto Tidak Terpakai", primary = false).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setTextColor(Color.parseColor("#0D47A1"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 12) }
+        }
+
+        val btnDeleteOneTx = raisedButton("2. Hapus Satu Histori Transaksi...", primary = false).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -842,7 +1572,7 @@ class StockerDialogs(
             ).apply { setMargins(0, 0, 0, 12) }
         }
 
-        val btnDeleteItem = raisedButton("3. Hapus Produk + Semua Transaksinya...", primary = false).apply {
+        val btnDeleteParty = raisedButton("3. Hapus Reseller + Semua Transaksinya...", primary = false).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -850,7 +1580,15 @@ class StockerDialogs(
             ).apply { setMargins(0, 0, 0, 12) }
         }
 
-        val btnClearAllTx = raisedButton("4. Kosongkan Semua Histori Transaksi (Reset Saldo)", primary = false).apply {
+        val btnDeleteItem = raisedButton("4. Hapus Produk + Semua Transaksinya...", primary = false).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 12) }
+        }
+
+        val btnClearAllTx = raisedButton("5. Kosongkan Semua Histori Transaksi (Reset Saldo)", primary = false).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setTextColor(Color.parseColor("#DC2626"))
             layoutParams = LinearLayout.LayoutParams(
@@ -859,6 +1597,8 @@ class StockerDialogs(
             )
         }
 
+        box.addView(btnBackupFirst)
+        box.addView(btnCleanPhotos)
         box.addView(btnDeleteOneTx)
         box.addView(btnDeleteParty)
         box.addView(btnDeleteItem)
@@ -876,7 +1616,7 @@ class StockerDialogs(
             setPadding(24, 14, 16, 14)
         }
         val tvTitle = TextView(context).apply {
-            text = "Maintenance / Hapus Data - Stocker"
+            text = "Maintenance & Optimisasi - Stocker"
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#0F172A"))
@@ -891,7 +1631,7 @@ class StockerDialogs(
         windowRoot.addView(titleBar)
 
         val tvBanner = TextView(context).apply {
-            text = "- Histori transaksi terkunci di tabel utama agar aman dari salah sentuh.\n- Gunakan menu di bawah ini jika perlu menghapus transaksi atau membersihkan data."
+            text = "- Disarankan membuat Backup JSON terlebih dahulu sebelum menghapus riwayat.\n- Pembersihan foto yatim menghemat ruang HP tanpa menghapus lampiran aktif."
             textSize = 11.5f
             setTextColor(Color.parseColor("#334155"))
             background = ContextCompat.getDrawable(context, R.drawable.bg_otomax_info_banner)
@@ -902,12 +1642,34 @@ class StockerDialogs(
             ).apply { setMargins(20, 16, 20, 4) }
         }
         windowRoot.addView(tvBanner)
-        windowRoot.addView(box)
+
+        val scroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        scroll.addView(box)
+        windowRoot.addView(scroll)
 
         val d = AlertDialog.Builder(context).setView(windowRoot).create()
         d.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialogHolder[0] = d
 
+        btnBackupFirst.setOnClickListener {
+            d.dismiss()
+            onExportJsonRequested()
+        }
+        btnCleanPhotos.setOnClickListener {
+            val removed = repo.cleanupOrphanPhotos()
+            tvStatBody.text = repo.getDatabaseStatsSummary()
+            Toast.makeText(
+                context,
+                if (removed > 0) "$removed file foto yatim berhasil dibersihkan" else "Tidak ada file foto sisa yang menumpuk",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
         btnDeleteOneTx.setOnClickListener {
             d.dismiss()
             pickSingleTransactionToDelete()
@@ -924,9 +1686,10 @@ class StockerDialogs(
             d.dismiss()
             AlertDialog.Builder(context)
                 .setTitle("Kosongkan Semua Histori?")
-                .setMessage("Semua catatan Pengambilan, Setoran, Retur, dan Stok Masuk akan dihapus. Data Master Produk dan Reseller tetap ada.")
+                .setMessage("Semua catatan Pengambilan, Setoran, Retur, Stok Masuk, dan Opname akan dihapus. Data Master Produk dan Reseller tetap ada.")
                 .setPositiveButton("Ya, Kosongkan") { _, _ ->
                     val count = repo.clearAllTransactionHistory()
+                    repo.cleanupOrphanPhotos()
                     onDataChanged()
                     Toast.makeText(context, "$count histori transaksi berhasil dikosongkan", Toast.LENGTH_SHORT).show()
                 }
