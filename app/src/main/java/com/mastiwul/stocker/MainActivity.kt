@@ -371,7 +371,7 @@ class MainActivity : AppCompatActivity() {
     private fun showCompactActionMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
 
-        // Menu transaksi & tambah master yang ringkas (tanpa duplikat menu long-press)
+        // Grup 0: Transaksi & Master
         popup.menu.add(0, 10, 0, "Catat Pengambilan Barang")
         popup.menu.add(0, 11, 1, "Catat Setoran / Pembayaran")
         popup.menu.add(0, 12, 2, "Catat Retur Barang")
@@ -379,13 +379,17 @@ class MainActivity : AppCompatActivity() {
         popup.menu.add(0, 14, 4, "+ Tambah Produk Baru")
         popup.menu.add(0, 15, 5, "+ Tambah Reseller / Pelanggan")
 
-        // Menu Save / Share JPG & PDF sesuai tampilan data terfilter aktif
-        popup.menu.add(1, 20, 6, "Save / Share JPG")
-        popup.menu.add(1, 21, 7, "Save / Share PDF")
+        // Grup 1: Alat Operasional Baru (Stock Opname & Kalkulator Kas)
+        popup.menu.add(1, 30, 6, "Stock Opname (SO) Gudang")
+        popup.menu.add(1, 31, 7, "Kalkulator Pecahan & Tutup Buku")
 
-        // Pengaturan & Backup
-        popup.menu.add(2, 16, 8, "Ekspor / Impor Data (Excel & JSON)")
-        popup.menu.add(2, 18, 9, "Kelola Master & Ubah PIN")
+        // Grup 2: Save / Share Tabel Aktif ke JPG & PDF
+        popup.menu.add(2, 20, 8, "Save / Share JPG")
+        popup.menu.add(2, 21, 9, "Save / Share PDF")
+
+        // Grup 3: Backup & Pengaturan Master
+        popup.menu.add(3, 16, 10, "Ekspor / Impor Data (Excel & JSON)")
+        popup.menu.add(3, 18, 11, "Kelola Master & Maintenance")
 
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -395,6 +399,8 @@ class MainActivity : AppCompatActivity() {
                 13 -> dialogs.showStockInDialog()
                 14 -> dialogs.showAddOrEditItemDialog(null)
                 15 -> dialogs.showAddOrEditPartyDialog(null)
+                30 -> dialogs.showStockOpnameDialog()
+                31 -> dialogs.showCashCalculatorDialog()
                 20 -> exportActiveTable(asPdf = false)
                 21 -> exportActiveTable(asPdf = true)
                 16 -> dialogs.showExportImportDialog()
@@ -671,6 +677,7 @@ class MainActivity : AppCompatActivity() {
                         "AMBIL" -> Color.parseColor("#1D4ED8")
                         "SETOR" -> Color.parseColor("#16A34A")
                         "RETUR" -> Color.parseColor("#DC2626")
+                        "OPNAME" -> Color.parseColor("#7C3AED")
                         else -> Color.parseColor("#0F172A")
                     }
                     val debtColor = if (tx.isCustomerTx && tx.remainingCustomerDebt > 0L) {
