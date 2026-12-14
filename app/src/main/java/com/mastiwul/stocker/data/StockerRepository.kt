@@ -22,6 +22,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
@@ -101,6 +102,70 @@ class StockerRepository(private val context: Context) {
         if (photoPath.isBlank()) return null
         val f = File(photoPath)
         return if (f.exists() && f.length() > 0L) f else null
+    }
+
+    fun getDatabaseStatsSummary(): String {
+        val dbKb = if (dbFile.exists()) (dbFile.length() / 1024.0) else 0.0
+        val photoFiles = photoDir.listFiles()?.filter { it.isFile } ?: emptyList()
+        val photoMb = photoFiles.sumOf { it.length() } / (1024.0 * 1024.0)
+        val totalTx = pickups.size + deposits.size + returns.size + stockIns.size
+        return String.format(
+            Locale.US,
+            "Produk: %d • Reseller: %d • Total Transaksi: %d\nUkuran DB: %.1f KB • Foto Tersimpan: %d file (%.2f MB)",
+            items.size,
+            parties.size,
+            totalTx,
+            dbKb,
+            photoFiles.size,
+            photoMb
+        )
+    }
+
+    fun cleanupOrphanPhotos(): Int {
+        val referenced = mutableSetOf<String>()
+        stockIns.forEach { if (it.photoPath.isNotBlank()) referenced.add(File(it.photoPath).name) }
+        pickups.forEach { if (it.photoPath.isNotBlank()) referenced.add(File(it.photoPath).name) }
+        deposits.forEach { if (it.photoPath.isNotBlank()) referenced.add(File(it.photoPath).name) }
+        returns.forEach { if (it.photoPath.isNotBlank()) referenced.add(File(it.photoPath).name) }
+
+        var deleted = 0
+        photoDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name !in referenced) {
+                if (file.delete()) deleted++
+            }
+        }
+        return deleted
+    }
+
+    fun recordStockOpnameAdjustments(
+        date: String,
+        adjustments: List<Triple<StockItem, Int, Int>>, // Triple(item, systemStock, physicalStock)
+        generalNote: String
+    ): Int {
+        var count = 0
+        val noteSuffix = if (generalNote.isNotBlank()) " • $generalNote" else ""
+        for ((item, sysStock, physStock) in adjustments) {
+            val diff = physStock - sysStock
+            if (diff == 0) continue
+            val signStr = if (diff > 0) "+$diff" else "$diff"
+            stockIns.add(
+                StockInEntry(
+                    id = newId("SO"),
+                    date = date,
+                    itemId = item.id,
+                    qtyBase = diff,
+                    note = "[SO] Fisik: $physStock (Sistem: $sysStock, Selisih: $signStr)$noteSuffix",
+                    photoPath = ""
+                )
+            )
+            count++
+        }
+        if (count > 0) save()
+        return count
+    }
+
+    fun getTodayDepositTotal(dateStr: String): Long {
+        return deposits.filter { it.date.equals(dateStr, ignoreCase = true) }.sumOf { it.amount }
     }
 
     fun load() {
@@ -392,7 +457,7 @@ class StockerRepository(private val context: Context) {
             "AMBIL" -> pickups.removeAll { it.id == entryId }
             "SETOR" -> deposits.removeAll { it.id == entryId }
             "RETUR" -> returns.removeAll { it.id == entryId }
-            "MASUK" -> stockIns.removeAll { it.id == entryId }
+            "MASUK", "OPNAME" -> stockIns.removeAll { it.id == entryId }
         }
         save()
     }
@@ -586,7 +651,7 @@ class StockerRepository(private val context: Context) {
                             stockIns.add(
                                 StockInEntry(
                                     id = newId("IN"),
-                                    date = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")).format(java.util.Date()),
+                                    date = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")).format(Date()),
                                     itemId = newItem.id,
                                     qtyBase = initStock,
                                     note = "Stok Awal Impor Excel"
@@ -795,11 +860,13 @@ class StockerRepository(private val context: Context) {
         }
 
         for (st in stockIns) {
+            val isOpname = st.id.startsWith("SO_") || st.note.startsWith("[SO]")
+            val pcsLabel = if (st.qtyBase >= 0) "+${numFmt.format(st.qtyBase)}" else numFmt.format(st.qtyBase)
             rawList.add(
                 RawTx(
                     sortTime = parseMillis(st.date),
                     orderIdx = seq++,
-                    kind = "MASUK",
+                    kind = if (isOpname) "OPNAME" else "MASUK",
                     entryId = st.id,
                     date = st.date,
                     partyId = "",
@@ -807,7 +874,7 @@ class StockerRepository(private val context: Context) {
                     stockDeltaCustomer = 0.0,
                     debtDeltaCustomer = 0L,
                     paidAmount = 0L,
-                    pcsDisplay = "+${numFmt.format(st.qtyBase)}",
+                    pcsDisplay = pcsLabel,
                     note = st.note,
                     photoPath = st.photoPath,
                     unitPrice = 0L,
@@ -826,12 +893,13 @@ class StockerRepository(private val context: Context) {
             val iName = item?.name ?: if (tx.kind == "SETOR") "Setoran Tunai/TF" else "-"
 
             if (tx.partyId.isBlank()) {
+                val isOpname = tx.kind == "OPNAME"
                 TransactionLedgerRow(
                     entryId = tx.entryId,
                     kind = tx.kind,
                     date = tx.date,
                     partyCode = "GUDANG",
-                    partyName = "Stok Masuk Gudang",
+                    partyName = if (isOpname) "Stock Opname Gudang" else "Stok Masuk Gudang",
                     itemCode = iCode,
                     itemName = iName,
                     pcsText = tx.pcsDisplay,
@@ -839,8 +907,8 @@ class StockerRepository(private val context: Context) {
                     remainingCustomerStockText = "-",
                     remainingCustomerDebt = 0L,
                     isCustomerTx = false,
-                    detailTitle = "Detail Stok Masuk Gudang",
-                    detailText = "Tanggal: ${tx.date}\nProduk: $iCode - $iName\nJumlah Masuk: ${tx.pcsDisplay} unit\nCatatan: ${tx.note.ifBlank { "-" }}",
+                    detailTitle = if (isOpname) "Detail Penyesuaian Stock Opname" else "Detail Stok Masuk Gudang",
+                    detailText = "Tanggal: ${tx.date}\nProduk: $iCode - $iName\nSelisih Penyesuaian: ${tx.pcsDisplay} unit\nCatatan: ${tx.note.ifBlank { "-" }}",
                     photoPath = tx.photoPath
                 )
             } else {
