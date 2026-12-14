@@ -182,20 +182,45 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > app/release.keystore
           cp app/release.keystore app/release.jks
           cp app/release.keystore release.keystore
+          cp app/release.keystore release.jks
+
+          ABS_KS="$(pwd)/app/release.keystore"
+          KEY_PWD_VAL="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+
+          # Buat file keystore.properties standar Android Gradle
+          cat <<EOF > keystore.properties
+          storeFile=$ABS_KS
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PWD_VAL
+          EOF
+          cp keystore.properties app/keystore.properties
+
+          # Ekspor semua nama env path keystore umum agar dibaca build.gradle.kts
+          {
+            echo "KEYSTORE_FILE=$ABS_KS"
+            echo "STORE_FILE=$ABS_KS"
+            echo "KEYSTORE_PATH=$ABS_KS"
+            echo "RELEASE_KEYSTORE_PATH=$ABS_KS"
+            echo "SIGNING_STORE_FILE=$ABS_KS"
+          } >> "$GITHUB_ENV"
 
           keytool -list \
-            -keystore app/release.keystore \
+            -keystore "$ABS_KS" \
             -storepass "$KEYSTORE_PASSWORD" \
             -alias "$KEY_ALIAS" > /dev/null
-          echo "Keystore & alias '$KEY_ALIAS' terverifikasi valid."
+          echo "Keystore & alias '$KEY_ALIAS' terverifikasi valid di $ABS_KS"
 
       - name: Build Release APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD }}
         run: |
           cd "${{ steps.project_env.outputs.project_dir }}"
           ./gradlew :app:assembleRelease
@@ -241,7 +266,7 @@ jobs:
         if: always()
         run: |
           cd "${{ steps.project_env.outputs.project_dir }}"
-          rm -f app/release.keystore app/release.jks release.keystore
+          rm -f app/release.keystore app/release.jks release.keystore release.jks keystore.properties app/keystore.properties
 
       - name: Commit Bumped Version
         run: |
