@@ -38,9 +38,24 @@
         </LinearLayout>
 
         <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnAbsensi"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_otomax_button"
+            android:minWidth="0dp"
+            android:paddingLeft="11dp"
+            android:paddingRight="11dp"
+            android:text="ABS"
+            android:textAllCaps="false"
+            android:textColor="#16A34A"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnInfo"
             android:layout_width="wrap_content"
             android:layout_height="32dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_otomax_button"
             android:minWidth="0dp"
             android:paddingLeft="11dp"
