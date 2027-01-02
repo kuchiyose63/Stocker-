@@ -1151,7 +1151,7 @@ class StockerDialogs(
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
         }
-        val btnRemoveLastRow = raisedButton("Hapus Baris Terakhir", primary = false).apply {
+        val btnRemoveLastRow = raisedButton("Hapus Tgl Terakhir", primary = false).apply {
             setTextColor(Color.parseColor("#DC2626"))
         }
         bottomStrip.addView(btnRemoveLastRow)
@@ -1206,69 +1206,72 @@ class StockerDialogs(
         fun renderTable() {
             tableContainer.removeAllViews()
 
+            // Header: NAMA | Tgl 1 | Tgl 2 | ...
             val headerRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
             }
             headerRow.addView(TextView(context).apply {
-                text = "TGL"
+                text = "NAMA"
                 textSize = 11f
                 maxLines = 1
                 isSingleLine = true
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor("#0F172A"))
-                gravity = Gravity.CENTER
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setPadding(dp(10), 0, dp(6), 0)
                 background = cellBg("#DCE4F0")
-                layoutParams = LinearLayout.LayoutParams(dateColW, dp(36))
+                layoutParams = LinearLayout.LayoutParams(dp(86), dp(38))
             })
-            names.forEach { n ->
-                headerRow.addView(TextView(context).apply {
-                    text = n
-                    textSize = 10.5f
+            absRows.forEach { rowData ->
+                val tvDateHeader = TextView(context).apply {
+                    text = if (rowData.date.isBlank()) "—" else rowData.date
+                    textSize = 11f
                     maxLines = 1
                     isSingleLine = true
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor("#0F172A"))
-                    gravity = Gravity.CENTER
-                    background = cellBg("#DCE4F0")
-                    layoutParams = LinearLayout.LayoutParams(cellColW, dp(36))
-                })
-            }
-            tableContainer.addView(headerRow)
-
-            absRows.forEachIndexed { rIdx, rowData ->
-                val rowView = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                }
-                val bgHex = if (rIdx % 2 == 0) "#FFFFFF" else "#F8FAFC"
-
-                val tvDate = TextView(context).apply {
-                    text = if (rowData.date.isBlank()) "—" else rowData.date
-                    textSize = 11.5f
-                    maxLines = 1
-                    isSingleLine = true
-                    setTypeface(null, if (rowData.date.isBlank()) Typeface.NORMAL else Typeface.BOLD)
                     setTextColor(
-                        if (rowData.date.isBlank()) Color.parseColor("#94A3B8")
+                        if (rowData.date.isBlank()) Color.parseColor("#64748B")
                         else Color.parseColor("#0D47A1")
                     )
                     gravity = Gravity.CENTER
-                    background = cellBg(bgHex)
-                    layoutParams = LinearLayout.LayoutParams(dateColW, cellH)
+                    background = cellBg("#DCE4F0")
+                    layoutParams = LinearLayout.LayoutParams(dateColW, dp(38))
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
                         openGreenDatePicker { pickedDate ->
                             rowData.date = pickedDate
                             text = pickedDate
-                            setTypeface(null, Typeface.BOLD)
                             setTextColor(Color.parseColor("#0D47A1"))
                             saveAll()
                         }
                     }
                 }
-                rowView.addView(tvDate)
+                headerRow.addView(tvDateHeader)
+            }
+            tableContainer.addView(headerRow)
 
-                names.forEach { name ->
+            // Baris memanjang ke bawah per Nama
+            names.forEachIndexed { nIdx, name ->
+                val rowView = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                val bgHex = if (nIdx % 2 == 0) "#FFFFFF" else "#F8FAFC"
+
+                rowView.addView(TextView(context).apply {
+                    text = name
+                    textSize = 11.5f
+                    maxLines = 1
+                    isSingleLine = true
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#0F172A"))
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    setPadding(dp(10), 0, dp(6), 0)
+                    background = cellBg(bgHex)
+                    layoutParams = LinearLayout.LayoutParams(dp(86), cellH)
+                })
+
+                absRows.forEach { rowData ->
                     val status = rowData.marks[name] ?: 0
                     val tvCell = TextView(context).apply {
                         text = when (status) {
@@ -1276,7 +1279,7 @@ class StockerDialogs(
                             2 -> "✕"
                             else -> ""
                         }
-                        textSize = 14f
+                        textSize = 14.5f
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(
                             when (status) {
@@ -1287,7 +1290,7 @@ class StockerDialogs(
                         )
                         gravity = Gravity.CENTER
                         background = cellBg(bgHex)
-                        layoutParams = LinearLayout.LayoutParams(cellColW, cellH)
+                        layoutParams = LinearLayout.LayoutParams(dateColW, cellH)
                         isClickable = true
                         isFocusable = true
                         setOnClickListener {
@@ -1349,15 +1352,15 @@ class StockerDialogs(
 
         fun exportAttendance(asPdf: Boolean) {
             val cols = mutableListOf(
-                OtomaxGridAdapter.ColumnSpec("TGL", 76, Gravity.CENTER)
+                OtomaxGridAdapter.ColumnSpec("NAMA", 96, Gravity.START or Gravity.CENTER_VERTICAL)
             )
-            names.forEach { n ->
-                cols.add(OtomaxGridAdapter.ColumnSpec(n, 68, Gravity.CENTER))
+            absRows.forEach { r ->
+                cols.add(OtomaxGridAdapter.ColumnSpec(r.date.ifBlank { "-" }, 68, Gravity.CENTER))
             }
-            val rows = absRows.map { r ->
-                val cells = mutableListOf(r.date.ifBlank { "-" })
+            val rows = names.map { n ->
+                val cells = mutableListOf(n)
                 val colors = mutableListOf(Color.parseColor("#0F172A"))
-                names.forEach { n ->
+                absRows.forEach { r ->
                     when (r.marks[n] ?: 0) {
                         1 -> {
                             cells.add("✓")
@@ -1386,7 +1389,7 @@ class StockerDialogs(
                 sideNotes.add("Catatan:")
                 sideNotes.add(customNote)
             }
-            val sub = "Total Baris: ${absRows.size} • Total Nama: ${names.size}"
+            val sub = "Total Nama: ${names.size} • Total Tgl: ${absRows.size}"
             if (asPdf) {
                 TableExportHelper.exportAndSharePdf(
                     context,
@@ -1417,7 +1420,7 @@ class StockerDialogs(
 
         showOtomaxDialog(
             title = "Absensi (ABS)",
-            bannerHint = "- Ketuk kolom TGL (—) untuk memilih tanggal dari kalender.\n- Ketuk kotak nama untuk ganti status: Kosong → ✓ → ✕ (tersimpan otomatis).",
+            bannerHint = "- Ketuk header tanggal (—) di bagian atas untuk memilih tanggal dari kalender.\n- Ketuk kotak di samping nama untuk ganti status: Kosong → ✓ → ✕ (tersimpan otomatis).",
             bodyContent = box,
             primaryBtnText = null,
             onPrimaryClick = null
