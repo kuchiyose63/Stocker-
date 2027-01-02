@@ -211,6 +211,11 @@ class MainActivity : AppCompatActivity() {
         binding.rvLedger.layoutManager = LinearLayoutManager(this)
         binding.rvLedger.adapter = gridAdapter
 
+        // Tombol khusus Absensi di header atas (bukan di dalam + Aksi)
+        binding.btnAbsensi.setOnClickListener {
+            dialogs.showAttendanceDialog()
+        }
+
         binding.btnInfo.setOnClickListener {
             startActivity(Intent(this, AboutActivity::class.java))
         }
@@ -292,10 +297,6 @@ class MainActivity : AppCompatActivity() {
         refreshDashboard()
     }
 
-    /**
-     * Memverifikasi sidik jari SHA-256 sertifikat penandatangan APK.
-     * Jika APK dibongkar dan ditandatangani ulang dengan keystore berbeda, aplikasi otomatis ditutup.
-     */
     private fun verifyAppSignature() {
         val targetHash = EXPECTED_SIGNATURE_SHA256.replace(":", "").trim()
         if (targetHash.isBlank()) return
@@ -333,10 +334,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Menyisipkan kotak filter rentang tanggal tepat di sebelah etFilter
-     * tanpa mengubah struktur ID di activity_main.xml.
-     */
     private fun injectDateRangeFilterButton() {
         val parentRow = binding.etFilter.parent as? LinearLayout
         val density = resources.displayMetrics.density
