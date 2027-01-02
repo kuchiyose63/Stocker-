@@ -27,7 +27,8 @@ object TableExportHelper {
         reportTitle: String,
         subtitleInfo: String,
         columns: List<OtomaxGridAdapter.ColumnSpec>,
-        rows: List<OtomaxGridAdapter.GridRow>
+        rows: List<OtomaxGridAdapter.GridRow>,
+        chooserTitle: String = "Bagikan Laporan JPG"
     ) {
         if (rows.isEmpty()) {
             Toast.makeText(context, "Tidak ada data untuk diexport", Toast.LENGTH_SHORT).show()
@@ -46,7 +47,7 @@ object TableExportHelper {
             }
             bitmap.recycle()
 
-            shareFile(context, file, "image/jpeg", "Bagikan Laporan JPG")
+            shareFile(context, file, "image/jpeg", chooserTitle)
         } catch (e: Exception) {
             Toast.makeText(context, "Gagal membuat JPG: ${e.message}", Toast.LENGTH_LONG).show()
         }
@@ -57,7 +58,8 @@ object TableExportHelper {
         reportTitle: String,
         subtitleInfo: String,
         columns: List<OtomaxGridAdapter.ColumnSpec>,
-        rows: List<OtomaxGridAdapter.GridRow>
+        rows: List<OtomaxGridAdapter.GridRow>,
+        chooserTitle: String = "Bagikan Laporan PDF"
     ) {
         if (rows.isEmpty()) {
             Toast.makeText(context, "Tidak ada data untuk diexport", Toast.LENGTH_SHORT).show()
@@ -113,7 +115,7 @@ object TableExportHelper {
             }
             pdfDocument.close()
 
-            shareFile(context, file, "application/pdf", "Bagikan Laporan PDF")
+            shareFile(context, file, "application/pdf", chooserTitle)
         } catch (e: Exception) {
             Toast.makeText(context, "Gagal membuat PDF: ${e.message}", Toast.LENGTH_LONG).show()
         }
@@ -260,7 +262,7 @@ object TableExportHelper {
 
             val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textColor
-                textSize = 13.5f
+                textSize = if (rawText == "✓" || rawText == "✕") 17f else 13.5f
                 typeface = if (row.textColors.getOrNull(idx) != null) {
                     Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 } else {
