@@ -16,6 +16,7 @@ import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -35,6 +36,8 @@ import com.mastiwul.stocker.model.StockInEntry
 import com.mastiwul.stocker.model.StockItem
 import com.mastiwul.stocker.model.TransactionLedgerRow
 import com.mastiwul.stocker.print.TableExportHelper
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -340,7 +343,6 @@ class StockerDialogs(
 
         val box = createFormBody()
 
-        // Kartu Ringkasan KPI Fresh ala Canvas
         val kpiCard = freshCard("#F8FAFC", "#CBD5E1").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -373,7 +375,6 @@ class StockerDialogs(
         kpiCard.addView(tvKpiDetail)
         box.addView(kpiCard)
 
-        // Baris Tanggal & Catatan
         box.addView(label("Tanggal Stock Opname"))
         val etDate = input("Pilih tanggal")
         attachDatePicker(etDate)
@@ -383,7 +384,6 @@ class StockerDialogs(
         val etGeneralNote = input("Contoh: Opname rutin akhir pekan")
         box.addView(etGeneralNote)
 
-        // Tombol Aksi Cepat (Reset & Kirim Laporan JPG / PDF)
         val actionStrip = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -675,7 +675,6 @@ class StockerDialogs(
     fun showCashCalculatorDialog() {
         val box = createFormBody()
 
-        // Kartu Ringkasan Kas & Selisih Fresh ala Canvas
         val kpiCard = freshCard("#F8FAFC", "#CBD5E1").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -716,7 +715,6 @@ class StockerDialogs(
         kpiCard.addView(tvCompareSystem)
         box.addView(kpiCard)
 
-        // Tanggal Pembanding Setoran Sistem & Transfer Non-Tunai
         box.addView(label("Tanggal Tutup Buku (Pembanding Setoran Aplikasi)"))
         val etDate = input("Pilih tanggal")
         box.addView(etDate)
@@ -725,7 +723,6 @@ class StockerDialogs(
         val etTransfer = input("0", "0", InputType.TYPE_CLASS_NUMBER)
         box.addView(etTransfer)
 
-        // Strip Tombol Aksi (Reset & Kirim JPG / PDF)
         val actionStrip = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -825,7 +822,6 @@ class StockerDialogs(
                 gravity = Gravity.CENTER_VERTICAL
             }
 
-            // Lebar pas 1 baris agar tidak terlipat vertikal
             val tvDenom = TextView(context).apply {
                 text = "Rp ${numFmt.format(d)}"
                 textSize = 12.5f
@@ -842,7 +838,6 @@ class StockerDialogs(
                 setPadding(dp(10), dp(4), dp(10), dp(4))
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             }
-
             val etQty = EditText(context).apply {
                 setText("0")
                 inputType = InputType.TYPE_CLASS_NUMBER
@@ -859,7 +854,6 @@ class StockerDialogs(
                     marginEnd = dp(4)
                 }
             }
-
             val btnPlus = raisedButton("+", primary = false).apply {
                 minWidth = 0
                 minimumWidth = 0
@@ -1006,6 +1000,399 @@ class StockerDialogs(
         showOtomaxDialog(
             title = "Kalkulator Pecahan & Tutup Buku",
             bannerHint = "- Hitung lembar uang fisik & cocokkan otomatis dengan total setoran tanggal terpilih.\n- Ketuk JPG atau PDF untuk menyimpan/membagikan laporan tutup buku.",
+            bodyContent = box,
+            primaryBtnText = null,
+            onPrimaryClick = null
+        )
+    }
+
+    // =========================================================================
+    // 3. FITUR ABSENSI (ABS) — TABEL CEKLIS, DATEPICKER HIJAU & SHARE IMAGE
+    // =========================================================================
+    fun showAttendanceDialog() {
+        val prefs = context.getSharedPreferences("stocker_absensi_prefs", Context.MODE_PRIVATE)
+        val defaultNames = listOf(
+            "RAPI", "YOPI", "DAYAT", "YONO", "ZAI",
+            "AGUS", "TRI", "RAMLI", "ADI", "BABEH",
+            "HERU", "TATANG", "AZIZ", "EKO", "GHANI"
+        )
+
+        fun loadNames(): MutableList<String> {
+            val raw = prefs.getString("names", null) ?: return defaultNames.toMutableList()
+            return runCatching {
+                val arr = JSONArray(raw)
+                MutableList(arr.length()) { arr.getString(it) }
+            }.getOrDefault(defaultNames.toMutableList())
+        }
+
+        data class AbsRow(var date: String, val marks: MutableMap<String, Int>)
+
+        fun loadRows(): MutableList<AbsRow> {
+            val raw = prefs.getString("rows", null)
+            if (raw.isNullOrBlank()) {
+                return MutableList(5) { AbsRow("", mutableMapOf()) }
+            }
+            return runCatching {
+                val arr = JSONArray(raw)
+                val list = mutableListOf<AbsRow>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val date = obj.optString("date", "")
+                    val mObj = obj.optJSONObject("marks") ?: JSONObject()
+                    val map = mutableMapOf<String, Int>()
+                    mObj.keys().forEach { k -> map[k] = mObj.optInt(k, 0) }
+                    list.add(AbsRow(date, map))
+                }
+                list
+            }.getOrDefault(MutableList(5) { AbsRow("", mutableMapOf()) })
+        }
+
+        val names = loadNames()
+        val absRows = loadRows()
+
+        fun saveAll() {
+            val nArr = JSONArray()
+            names.forEach { nArr.put(it) }
+
+            val rArr = JSONArray()
+            absRows.forEach { r ->
+                val mObj = JSONObject()
+                r.marks.forEach { (k, v) -> if (v != 0) mObj.put(k, v) }
+                rArr.put(JSONObject().apply {
+                    put("date", r.date)
+                    put("marks", mObj)
+                })
+            }
+            prefs.edit()
+                .putString("names", nArr.toString())
+                .putString("rows", rArr.toString())
+                .apply()
+        }
+
+        val box = createFormBody()
+
+        val actionStrip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val btnAddRow = raisedButton("+ Tgl", primary = true).apply {
+            minWidth = 0
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6) }
+        }
+        val btnAddName = raisedButton("+ Nama", primary = false).apply {
+            minWidth = 0
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6) }
+        }
+        val btnShareJpg = raisedButton("Share Image", primary = false).apply {
+            minWidth = 0
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setTextColor(Color.parseColor("#0D47A1"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6) }
+        }
+        val btnSharePdf = raisedButton("PDF", primary = false).apply {
+            minWidth = 0
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setTextColor(Color.parseColor("#DC2626"))
+        }
+        actionStrip.addView(btnAddRow)
+        actionStrip.addView(btnAddName)
+        actionStrip.addView(btnShareJpg)
+        actionStrip.addView(btnSharePdf)
+        box.addView(actionStrip)
+
+        val hScroll = HorizontalScrollView(context).apply {
+            isFillViewport = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val tableContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                setStroke(2, Color.parseColor("#94A3B8"))
+                cornerRadius = 8f
+            }
+        }
+        hScroll.addView(tableContainer)
+        box.addView(hScroll)
+
+        val bottomStrip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        val btnRemoveLastRow = raisedButton("Hapus Baris Terakhir", primary = false).apply {
+            setTextColor(Color.parseColor("#DC2626"))
+        }
+        bottomStrip.addView(btnRemoveLastRow)
+        box.addView(bottomStrip)
+
+        val dateColW = dp(68)
+        val cellColW = dp(62)
+        val cellH = dp(38)
+        val shortFmt = SimpleDateFormat("dd-MM", Locale("id", "ID"))
+
+        fun cellBg(colorHex: String): GradientDrawable = GradientDrawable().apply {
+            setColor(Color.parseColor(colorHex))
+            setStroke(1, Color.parseColor("#CBD5E1"))
+        }
+
+        fun openGreenDatePicker(onPicked: (String) -> Unit) {
+            val cal = Calendar.getInstance()
+            val themeRes = context.resources.getIdentifier(
+                "StockerGreenDatePicker",
+                "style",
+                context.packageName
+            )
+            val dlg = if (themeRes != 0) {
+                DatePickerDialog(
+                    context,
+                    themeRes,
+                    { _, year, month, day ->
+                        cal.set(year, month, day)
+                        onPicked(shortFmt.format(cal.time))
+                    },
+                    cal.get(Calendar.YEAR),
+                    cal.get(Calendar.MONTH),
+                    cal.get(Calendar.DAY_OF_MONTH)
+                )
+            } else {
+                DatePickerDialog(
+                    context,
+                    { _, year, month, day ->
+                        cal.set(year, month, day)
+                        onPicked(shortFmt.format(cal.time))
+                    },
+                    cal.get(Calendar.YEAR),
+                    cal.get(Calendar.MONTH),
+                    cal.get(Calendar.DAY_OF_MONTH)
+                )
+            }
+            dlg.show()
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(Color.parseColor("#16A34A"))
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#475569"))
+        }
+
+        fun renderTable() {
+            tableContainer.removeAllViews()
+
+            val headerRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            headerRow.addView(TextView(context).apply {
+                text = "TGL"
+                textSize = 11f
+                maxLines = 1
+                isSingleLine = true
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#0F172A"))
+                gravity = Gravity.CENTER
+                background = cellBg("#DCE4F0")
+                layoutParams = LinearLayout.LayoutParams(dateColW, dp(36))
+            })
+            names.forEach { n ->
+                headerRow.addView(TextView(context).apply {
+                    text = n
+                    textSize = 10.5f
+                    maxLines = 1
+                    isSingleLine = true
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#0F172A"))
+                    gravity = Gravity.CENTER
+                    background = cellBg("#DCE4F0")
+                    layoutParams = LinearLayout.LayoutParams(cellColW, dp(36))
+                })
+            }
+            tableContainer.addView(headerRow)
+
+            absRows.forEachIndexed { rIdx, rowData ->
+                val rowView = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                val bgHex = if (rIdx % 2 == 0) "#FFFFFF" else "#F8FAFC"
+
+                val tvDate = TextView(context).apply {
+                    text = if (rowData.date.isBlank()) "—" else rowData.date
+                    textSize = 11.5f
+                    maxLines = 1
+                    isSingleLine = true
+                    setTypeface(null, if (rowData.date.isBlank()) Typeface.NORMAL else Typeface.BOLD)
+                    setTextColor(
+                        if (rowData.date.isBlank()) Color.parseColor("#94A3B8")
+                        else Color.parseColor("#0D47A1")
+                    )
+                    gravity = Gravity.CENTER
+                    background = cellBg(bgHex)
+                    layoutParams = LinearLayout.LayoutParams(dateColW, cellH)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        openGreenDatePicker { pickedDate ->
+                            rowData.date = pickedDate
+                            text = pickedDate
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(Color.parseColor("#0D47A1"))
+                            saveAll()
+                        }
+                    }
+                }
+                rowView.addView(tvDate)
+
+                names.forEach { name ->
+                    val status = rowData.marks[name] ?: 0
+                    val tvCell = TextView(context).apply {
+                        text = when (status) {
+                            1 -> "✓"
+                            2 -> "✕"
+                            else -> ""
+                        }
+                        textSize = 14f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(
+                            when (status) {
+                                1 -> Color.parseColor("#16A34A")
+                                2 -> Color.parseColor("#DC2626")
+                                else -> Color.parseColor("#64748B")
+                            }
+                        )
+                        gravity = Gravity.CENTER
+                        background = cellBg(bgHex)
+                        layoutParams = LinearLayout.LayoutParams(cellColW, cellH)
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            val next = ((rowData.marks[name] ?: 0) + 1) % 3
+                            rowData.marks[name] = next
+                            text = when (next) {
+                                1 -> "✓"
+                                2 -> "✕"
+                                else -> ""
+                            }
+                            setTextColor(
+                                when (next) {
+                                    1 -> Color.parseColor("#16A34A")
+                                    2 -> Color.parseColor("#DC2626")
+                                    else -> Color.parseColor("#64748B")
+                                }
+                            )
+                            saveAll()
+                        }
+                    }
+                    rowView.addView(tvCell)
+                }
+                tableContainer.addView(rowView)
+            }
+        }
+
+        renderTable()
+
+        btnAddRow.setOnClickListener {
+            absRows.add(AbsRow("", mutableMapOf()))
+            saveAll()
+            renderTable()
+        }
+
+        btnRemoveLastRow.setOnClickListener {
+            if (absRows.isNotEmpty()) {
+                absRows.removeAt(absRows.lastIndex)
+                saveAll()
+                renderTable()
+            }
+        }
+
+        btnAddName.setOnClickListener {
+            val etNewName = input("Contoh: BUDI")
+            AlertDialog.Builder(context)
+                .setTitle("Tambah Nama Absensi")
+                .setView(etNewName)
+                .setPositiveButton("Tambah") { _, _ ->
+                    val clean = etNewName.text.toString().trim().uppercase(Locale.getDefault())
+                    if (clean.isNotBlank() && !names.contains(clean)) {
+                        names.add(clean)
+                        saveAll()
+                        renderTable()
+                    }
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+        }
+
+        fun exportAttendance(asPdf: Boolean) {
+            val cols = mutableListOf(
+                OtomaxGridAdapter.ColumnSpec("TGL", 76, Gravity.CENTER)
+            )
+            names.forEach { n ->
+                cols.add(OtomaxGridAdapter.ColumnSpec(n, 68, Gravity.CENTER))
+            }
+            val rows = absRows.map { r ->
+                val cells = mutableListOf(r.date.ifBlank { "-" })
+                val colors = mutableListOf(Color.parseColor("#0F172A"))
+                names.forEach { n ->
+                    when (r.marks[n] ?: 0) {
+                        1 -> {
+                            cells.add("✓")
+                            colors.add(Color.parseColor("#16A34A"))
+                        }
+                        2 -> {
+                            cells.add("✕")
+                            colors.add(Color.parseColor("#DC2626"))
+                        }
+                        else -> {
+                            cells.add("")
+                            colors.add(Color.parseColor("#64748B"))
+                        }
+                    }
+                }
+                OtomaxGridAdapter.GridRow(cells = cells, textColors = colors)
+            }
+            val sub = "Total Baris: ${absRows.size} • Total Nama: ${names.size}"
+            if (asPdf) {
+                TableExportHelper.exportAndSharePdf(
+                    context,
+                    "Laporan Absensi (ABS) Stocker",
+                    sub,
+                    cols,
+                    rows,
+                    chooserTitle = "Bagikan Absensi PDF"
+                )
+            } else {
+                TableExportHelper.exportAndShareJpg(
+                    context,
+                    "Laporan Absensi (ABS) Stocker",
+                    sub,
+                    cols,
+                    rows,
+                    chooserTitle = "Bagikan Gambar Absensi"
+                )
+            }
+        }
+
+        btnShareJpg.setOnClickListener { exportAttendance(asPdf = false) }
+        btnSharePdf.setOnClickListener { exportAttendance(asPdf = true) }
+
+        showOtomaxDialog(
+            title = "Absensi (ABS)",
+            bannerHint = "- Ketuk kolom TGL (—) untuk memilih tanggal dari kalender.\n- Ketuk kotak nama untuk ganti status: Kosong → ✓ → ✕ (tersimpan otomatis).",
             bodyContent = box,
             primaryBtnText = null,
             onPrimaryClick = null
@@ -1538,13 +1925,9 @@ class StockerDialogs(
         d.show()
     }
 
-    // =========================================================================
-    // 3. OPTIMISASI MENU MAINTENANCE (STATISTIK DB, CLEANUP FOTO, BACKUP CEPAT)
-    // =========================================================================
     fun showMaintenanceDialog() {
         val box = createFormBody()
 
-        // Kartu Statistik Database & Memori
         val statCard = freshCard("#F8FAFC", "#CBD5E1").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
