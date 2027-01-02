@@ -1133,6 +1133,16 @@ class StockerDialogs(
         hScroll.addView(tableContainer)
         box.addView(hScroll)
 
+        box.addView(label("Note / Keterangan (tampil di sebelah kanan gambar)"))
+        val savedNote = prefs.getString("abs_note", "") ?: ""
+        val etAbsNote = input("Contoh: Rekap mingguan shift pagi", savedNote).apply {
+            maxLines = 3
+            addTextChangedListener(SimpleTextWatcher {
+                prefs.edit().putString("abs_note", text.toString()).apply()
+            })
+        }
+        box.addView(etAbsNote)
+
         val bottomStrip = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -1365,24 +1375,39 @@ class StockerDialogs(
                 }
                 OtomaxGridAdapter.GridRow(cells = cells, textColors = colors)
             }
+            val customNote = etAbsNote.text.toString().trim()
+            val sideNotes = mutableListOf(
+                "✓  = Hadir",
+                "✕  = Tidak Hadir",
+                "-   = Belum diisi"
+            )
+            if (customNote.isNotBlank()) {
+                sideNotes.add("")
+                sideNotes.add("Catatan:")
+                sideNotes.add(customNote)
+            }
             val sub = "Total Baris: ${absRows.size} • Total Nama: ${names.size}"
             if (asPdf) {
                 TableExportHelper.exportAndSharePdf(
                     context,
-                    "Laporan Absensi (ABS) Stocker",
+                    "LAPORAN ABSENSI",
                     sub,
                     cols,
                     rows,
-                    chooserTitle = "Bagikan Absensi PDF"
+                    chooserTitle = "Bagikan Absensi PDF",
+                    sideNoteTitle = "KETERANGAN",
+                    sideNoteLines = sideNotes
                 )
             } else {
                 TableExportHelper.exportAndShareJpg(
                     context,
-                    "Laporan Absensi (ABS) Stocker",
+                    "LAPORAN ABSENSI",
                     sub,
                     cols,
                     rows,
-                    chooserTitle = "Bagikan Gambar Absensi"
+                    chooserTitle = "Bagikan Gambar Absensi",
+                    sideNoteTitle = "KETERANGAN",
+                    sideNoteLines = sideNotes
                 )
             }
         }
