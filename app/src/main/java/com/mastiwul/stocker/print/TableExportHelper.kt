@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.text.TextPaint
@@ -28,7 +29,9 @@ object TableExportHelper {
         subtitleInfo: String,
         columns: List<OtomaxGridAdapter.ColumnSpec>,
         rows: List<OtomaxGridAdapter.GridRow>,
-        chooserTitle: String = "Bagikan Laporan JPG"
+        chooserTitle: String = "Bagikan Laporan JPG",
+        sideNoteTitle: String = "KETERANGAN",
+        sideNoteLines: List<String> = emptyList()
     ) {
         if (rows.isEmpty()) {
             Toast.makeText(context, "Tidak ada data untuk diexport", Toast.LENGTH_SHORT).show()
@@ -36,7 +39,14 @@ object TableExportHelper {
         }
 
         try {
-            val bitmap = renderTableToBitmap(reportTitle, subtitleInfo, columns, rows)
+            val bitmap = renderTableToBitmap(
+                reportTitle = reportTitle,
+                subtitleInfo = subtitleInfo,
+                columns = columns,
+                rows = rows,
+                sideNoteTitle = sideNoteTitle,
+                sideNoteLines = sideNoteLines
+            )
             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val safeTitle = reportTitle.replace(Regex("[^a-zA-Z0-9_-]"), "_")
@@ -59,7 +69,9 @@ object TableExportHelper {
         subtitleInfo: String,
         columns: List<OtomaxGridAdapter.ColumnSpec>,
         rows: List<OtomaxGridAdapter.GridRow>,
-        chooserTitle: String = "Bagikan Laporan PDF"
+        chooserTitle: String = "Bagikan Laporan PDF",
+        sideNoteTitle: String = "KETERANGAN",
+        sideNoteLines: List<String> = emptyList()
     ) {
         if (rows.isEmpty()) {
             Toast.makeText(context, "Tidak ada data untuk diexport", Toast.LENGTH_SHORT).show()
@@ -70,8 +82,12 @@ object TableExportHelper {
             val pdfDocument = PdfDocument()
             val colWidths = calculateColumnWidthsPx(columns)
             val tableWidth = colWidths.sum()
+            val hasSideNote = sideNoteLines.isNotEmpty()
+            val sideNoteGap = if (hasSideNote) 18 else 0
+            val sideNoteWidth = if (hasSideNote) 260 else 0
             val margin = 28
-            val pageWidth = maxOf(tableWidth + (margin * 2), 680)
+            val contentWidth = tableWidth + sideNoteGap + sideNoteWidth
+            val pageWidth = maxOf(contentWidth + (margin * 2), 680)
             val pageHeight = 1120
             val headerBannerHeight = 76
             val tableHeaderHeight = 36
@@ -85,7 +101,20 @@ object TableExportHelper {
 
             drawReportBanner(canvas, margin, yPos, pageWidth - (margin * 2), reportTitle, subtitleInfo)
             yPos += headerBannerHeight
+
+            val tableStartY = yPos
             drawTableHeader(canvas, margin, yPos, tableHeaderHeight, columns, colWidths)
+            if (hasSideNote) {
+                drawSideNoteBox(
+                    canvas = canvas,
+                    startX = margin + tableWidth + sideNoteGap,
+                    startY = tableStartY,
+                    width = sideNoteWidth,
+                    minHeight = tableHeaderHeight + (rows.size * rowHeight).coerceAtMost(pageHeight - margin - tableStartY - tableHeaderHeight),
+                    title = sideNoteTitle,
+                    lines = sideNoteLines
+                )
+            }
             yPos += tableHeaderHeight
 
             rows.forEachIndexed { index, row ->
@@ -125,16 +154,25 @@ object TableExportHelper {
         reportTitle: String,
         subtitleInfo: String,
         columns: List<OtomaxGridAdapter.ColumnSpec>,
-        rows: List<OtomaxGridAdapter.GridRow>
+        rows: List<OtomaxGridAdapter.GridRow>,
+        sideNoteTitle: String,
+        sideNoteLines: List<String>
     ): Bitmap {
         val colWidths = calculateColumnWidthsPx(columns)
         val tableWidth = colWidths.sum()
+        val hasSideNote = sideNoteLines.isNotEmpty()
+        val sideNoteGap = if (hasSideNote) 18 else 0
+        val sideNoteWidth = if (hasSideNote) 260 else 0
         val margin = 24
-        val width = maxOf(tableWidth + (margin * 2), 640)
+        val contentWidth = tableWidth + sideNoteGap + sideNoteWidth
+        val width = maxOf(contentWidth + (margin * 2), 640)
         val bannerHeight = 76
         val headerHeight = 38
         val rowHeight = 34
-        val height = margin + bannerHeight + headerHeight + (rows.size * rowHeight) + margin
+        val tableHeight = headerHeight + (rows.size * rowHeight)
+        val sideNoteNeededHeight = if (hasSideNote) measureSideNoteHeight(sideNoteLines, sideNoteWidth) else 0
+        val bodyHeight = maxOf(tableHeight, sideNoteNeededHeight)
+        val height = margin + bannerHeight + bodyHeight + margin
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -144,6 +182,7 @@ object TableExportHelper {
         drawReportBanner(canvas, margin, yPos, width - (margin * 2), reportTitle, subtitleInfo)
         yPos += bannerHeight
 
+        val tableStartY = yPos
         drawTableHeader(canvas, margin, yPos, headerHeight, columns, colWidths)
         yPos += headerHeight
 
@@ -152,7 +191,139 @@ object TableExportHelper {
             yPos += rowHeight
         }
 
+        if (hasSideNote) {
+            drawSideNoteBox(
+                canvas = canvas,
+                startX = margin + tableWidth + sideNoteGap,
+                startY = tableStartY,
+                width = sideNoteWidth,
+                minHeight = bodyHeight,
+                title = sideNoteTitle,
+                lines = sideNoteLines
+            )
+        }
+
         return bitmap
+    }
+
+    private fun wrapTextLines(text: String, paint: TextPaint, maxWidth: Float): List<String> {
+        if (text.isBlank()) return listOf("")
+        val result = mutableListOf<String>()
+        text.split("\n").forEach { paragraph ->
+            val words = paragraph.trim().split(Regex("\\s+"))
+            if (words.isEmpty() || (words.size == 1 && words[0].isEmpty())) {
+                result.add("")
+                return@forEach
+            }
+            var currentLine = words[0]
+            for (i in 1 until words.size) {
+                val candidate = "$currentLine ${words[i]}"
+                if (paint.measureText(candidate) <= maxWidth) {
+                    currentLine = candidate
+                } else {
+                    result.add(currentLine)
+                    currentLine = words[i]
+                }
+            }
+            result.add(currentLine)
+        }
+        return result
+    }
+
+    private fun measureSideNoteHeight(lines: List<String>, width: Int): Int {
+        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 13.5f
+        }
+        val maxTextWidth = (width - 28).toFloat().coerceAtLeast(80f)
+        var totalLines = 0
+        lines.forEach { line ->
+            totalLines += wrapTextLines(line, textPaint, maxTextWidth).size
+        }
+        return 52 + (totalLines * 22) + 18
+    }
+
+    private fun drawSideNoteBox(
+        canvas: Canvas,
+        startX: Int,
+        startY: Int,
+        width: Int,
+        minHeight: Int,
+        title: String,
+        lines: List<String>
+    ) {
+        val boxHeight = maxOf(minHeight, measureSideNoteHeight(lines, width))
+        val boxRect = RectF(
+            startX.toFloat(),
+            startY.toFloat(),
+            (startX + width).toFloat(),
+            (startY + boxHeight).toFloat()
+        )
+        val headerRect = RectF(
+            startX.toFloat(),
+            startY.toFloat(),
+            (startX + width).toFloat(),
+            (startY + 38).toFloat()
+        )
+
+        val bgPaint = Paint().apply { color = Color.parseColor("#F8FAFC") }
+        val headerPaint = Paint().apply { color = Color.parseColor("#E3ECF8") }
+        val borderPaint = Paint().apply {
+            color = Color.parseColor("#B0C4DE")
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f
+        }
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0A3D91")
+            textSize = 14f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+
+        canvas.drawRect(boxRect, bgPaint)
+        canvas.drawRect(headerRect, headerPaint)
+        canvas.drawRect(boxRect, borderPaint)
+        canvas.drawLine(
+            startX.toFloat(),
+            (startY + 38).toFloat(),
+            (startX + width).toFloat(),
+            (startY + 38).toFloat(),
+            borderPaint
+        )
+
+        val titleWidth = titlePaint.measureText(title)
+        canvas.drawText(
+            title,
+            startX + ((width - titleWidth) / 2f).coerceAtLeast(12f),
+            startY + 24f,
+            titlePaint
+        )
+
+        val maxTextWidth = (width - 28).toFloat().coerceAtLeast(80f)
+        var cursorY = startY + 62f
+
+        lines.forEach { rawLine ->
+            val colorHex = when {
+                rawLine.trimStart().startsWith("✓") -> "#16A34A"
+                rawLine.trimStart().startsWith("✕") -> "#DC2626"
+                else -> "#1E293B"
+            }
+            val isBold = rawLine.trimStart().startsWith("✓") ||
+                rawLine.trimStart().startsWith("✕") ||
+                rawLine.trimStart().startsWith("Catatan:")
+            val linePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(colorHex)
+                textSize = 13.5f
+                typeface = if (isBold) {
+                    Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                } else {
+                    Typeface.DEFAULT
+                }
+            }
+            val wrapped = wrapTextLines(rawLine, linePaint, maxTextWidth)
+            wrapped.forEach { lineText ->
+                canvas.drawText(lineText, (startX + 14).toFloat(), cursorY, linePaint)
+                cursorY += 22f
+            }
+        }
     }
 
     private fun calculateColumnWidthsPx(columns: List<OtomaxGridAdapter.ColumnSpec>): List<Int> {
