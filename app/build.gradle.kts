@@ -11,8 +11,8 @@ android {
         applicationId = "com.mastiwul.stocker"
         minSdk = 24
         targetSdk = 34
-        versionCode = 76
-        versionName = "1.1.0"
+        versionCode = 77
+        versionName = "1.1.1"
     }
 
     signingConfigs {
