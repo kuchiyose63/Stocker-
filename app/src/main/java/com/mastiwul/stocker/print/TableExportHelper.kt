@@ -50,16 +50,16 @@ object TableExportHelper {
             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val safeTitle = reportTitle.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-            val file = File(exportDir, "${safeTitle}_$timestamp.jpg")
+            val file = File(exportDir, "${safeTitle}_$timestamp.png")
 
             FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
             bitmap.recycle()
 
-            shareFile(context, file, "image/jpeg", chooserTitle)
+            shareFile(context, file, "image/png", chooserTitle)
         } catch (e: Exception) {
-            Toast.makeText(context, "Gagal membuat JPG: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Gagal membuat Gambar HD: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -174,8 +174,20 @@ object TableExportHelper {
         val bodyHeight = maxOf(tableHeight, sideNoteNeededHeight)
         val height = margin + bannerHeight + bodyHeight + margin
 
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        // Render HD 2.5x dengan batas aman memori (maks sisi 4096px)
+        val desiredScale = 2.5f
+        val maxDimPx = 4096f
+        val safeScale = minOf(
+            desiredScale,
+            maxDimPx / width.coerceAtLeast(1),
+            maxDimPx / height.coerceAtLeast(1)
+        ).coerceAtLeast(1f)
+        val scaledW = (width * safeScale).toInt().coerceAtLeast(1)
+        val scaledH = (height * safeScale).toInt().coerceAtLeast(1)
+
+        val bitmap = Bitmap.createBitmap(scaledW, scaledH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        canvas.scale(safeScale, safeScale)
         canvas.drawColor(Color.WHITE)
 
         var yPos = margin
